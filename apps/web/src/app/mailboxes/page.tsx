@@ -1,0 +1,18 @@
+"use client";
+
+import { Suspense } from "react";
+import { MailboxesWorkspace } from "@/components/MailboxesWorkspace";
+
+export default function MailboxesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-surface-canvas text-sm text-ink-muted">
+          Loading Mailboxes...
+        </div>
+      }
+    >
+      <MailboxesWorkspace defaultTab="mailboxes" />
+    </Suspense>
+  );
+}

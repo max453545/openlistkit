@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "openlistkit": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${OPENLISTKIT_API_KEY}",
+        "X-Workspace-Id": "${OPENLISTKIT_WORKSPACE_ID}"
+      }
+    }
+  }
+}

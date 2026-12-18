@@ -1,0 +1,235 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: openlistkit-prod-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@${APP_DOMAIN}}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: openlistkit-prod-postgres
+    restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-openlistkit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-openlistkit}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-openlistkit} -d $${POSTGRES_DB:-openlistkit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: mirror.gcr.io/library/redis:7-alpine
+    container_name: openlistkit-prod-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build:
+      context: ../../services/api
+      dockerfile: Dockerfile
+    container_name: openlistkit-prod-api
+    restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-openlistkit}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-openlistkit}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-openlistkit}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-openlistkit}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
+      API_BASE_URL: ${API_BASE_URL:-https://${API_DOMAIN}}
+      APP_BASE_URL: ${APP_BASE_URL:-https://${APP_DOMAIN}}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://${APP_DOMAIN}}
+      OAUTH_DEV_MOCK: ${OAUTH_DEV_MOCK:-false}
+      BOUNCE_RATE_AUTO_PAUSE_THRESHOLD: ${BOUNCE_RATE_AUTO_PAUSE_THRESHOLD:-0.05}
+      BOUNCE_RATE_MIN_SENT_SAMPLE: ${BOUNCE_RATE_MIN_SENT_SAMPLE:-20}
+      CRAWLER_SERVICE_URL: ${CRAWLER_SERVICE_URL:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_compatible}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      SMTP_DEFAULT_HOST: ${SMTP_DEFAULT_HOST:-}
+      SMTP_DEFAULT_PORT: ${SMTP_DEFAULT_PORT:-587}
+      MAILPIT_API_URL: ""
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      PROSPEO_API_KEY: ${PROSPEO_API_KEY:-}
+      PDL_API_KEY: ${PDL_API_KEY:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_API_BASE_URL: ${CLOUDFLARE_API_BASE_URL:-https://api.cloudflare.com/client/v4}
+      PORKBUN_API_KEY: ${PORKBUN_API_KEY:-}
+      PORKBUN_SECRET_KEY: ${PORKBUN_SECRET_KEY:-}
+      PORKBUN_API_BASE_URL: ${PORKBUN_API_BASE_URL:-https://api.porkbun.com/api/json/v3}
+      NAMECHEAP_API_KEY: ${NAMECHEAP_API_KEY:-}
+      NAMECHEAP_API_USER: ${NAMECHEAP_API_USER:-}
+      NAMECHEAP_CLIENT_IP: ${NAMECHEAP_CLIENT_IP:-}
+      NAMECHEAP_API_BASE_URL: ${NAMECHEAP_API_BASE_URL:-https://api.namecheap.com/xml.response}
+      MAILCOW_BASE_URL: ${MAILCOW_BASE_URL:-}
+      MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
+      GOOGLE_WORKSPACE_ADMIN_TOKEN: ${GOOGLE_WORKSPACE_ADMIN_TOKEN:-}
+      GOOGLE_WORKSPACE_CUSTOMER_ID: ${GOOGLE_WORKSPACE_CUSTOMER_ID:-my_customer}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  mail-worker:
+    build:
+      context: ../../services/mail-worker
+      dockerfile: Dockerfile
+    container_name: openlistkit-prod-mail-worker
+    restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-openlistkit}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-openlistkit}
+      REDIS_URL: redis://redis:6379/0
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
+      ENFORCE_RAMPUP_CEILING: ${ENFORCE_RAMPUP_CEILING:-true}
+      SMTP_SEND_JITTER_MIN_MS: ${SMTP_SEND_JITTER_MIN_MS:-15000}
+      SMTP_SEND_JITTER_MAX_MS: ${SMTP_SEND_JITTER_MAX_MS:-45000}
+      SMTP_VERIFY_PROXY_URL: ${SMTP_VERIFY_PROXY_URL:-}
+      SMTP_HELO_DOMAIN: ${SMTP_HELO_DOMAIN:-verifier.${APP_DOMAIN}}
+      SMTP_PROBE_FROM: ${SMTP_PROBE_FROM:-verify@${APP_DOMAIN}}
+      SMTP_VERIFY_MODE: ${SMTP_VERIFY_MODE:-live}
+      SMTP_VERIFY_CONCURRENCY: ${SMTP_VERIFY_CONCURRENCY:-16}
+      SEND_CONCURRENCY: ${SEND_CONCURRENCY:-16}
+      SMTP_DEFAULT_HOST: ${SMTP_DEFAULT_HOST:-}
+      SMTP_DEFAULT_PORT: ${SMTP_DEFAULT_PORT:-587}
+      MAILPIT_API_URL: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://${API_DOMAIN}}
+    container_name: openlistkit-prod-web
+    restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://${API_DOMAIN}}
+      API_INTERNAL_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  crawler:
+    build:
+      context: ../../services/crawler
+      dockerfile: Dockerfile
+    container_name: openlistkit-prod-crawler
+    profiles: ["crawler"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8002/healthz', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: openlistkit-prod-prometheus
+    profiles: ["observability"]
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: openlistkit-prod-grafana
+    profiles: ["observability"]
+    restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-grafana-password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:

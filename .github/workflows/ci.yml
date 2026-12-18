@@ -1,0 +1,213 @@
+name: OpenListKit CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api-test:
+    name: API & Crawler Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: openlistkit
+          POSTGRES_PASSWORD: openlistkit
+          POSTGRES_DB: openlistkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U openlistkit -d openlistkit"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd="/mailpit readyz"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://openlistkit:openlistkit@localhost:5432/openlistkit
+      DATABASE_URL_SYNC: postgresql://openlistkit:openlistkit@localhost:5432/openlistkit
+      REDIS_URL: redis://localhost:6379/0
+      MAILPIT_API_URL: http://localhost:8025
+      JWT_SECRET: dev-only-jwt-secret-replace-before-production-use
+      ENCRYPTION_MASTER_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "services/*/requirements.txt"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r services/api/requirements.txt
+          if [ -f services/crawler/requirements.txt ]; then
+            pip install -r services/crawler/requirements.txt
+          fi
+
+      - name: Lint Python services with ruff
+        run: |
+          (cd services/api && ruff check .)
+          if [ -d services/crawler ]; then
+            ruff check services/crawler
+          fi
+
+      - name: Run Alembic database migrations
+        working-directory: services/api
+        run: alembic upgrade head
+
+      - name: Run API pytest suite
+        working-directory: services/api
+        run: pytest -v
+
+      - name: Run crawler sidecar pytest suite
+        if: ${{ hashFiles('services/crawler/tests/**') != '' }}
+        working-directory: services/crawler
+        run: pytest -v
+
+  worker-test:
+    name: Go Mail Worker Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/mail-worker/go.mod
+          cache-dependency-path: services/mail-worker/go.sum
+
+      - name: Run go vet
+        working-directory: services/mail-worker
+        run: go vet ./...
+
+      - name: Run Go race-enabled tests
+        working-directory: services/mail-worker
+        run: go test -race -count=1 ./...
+
+  web-build:
+    name: Web Console Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: TypeScript typecheck
+        working-directory: apps/web
+        run: npx tsc --noEmit
+
+      - name: ESLint
+        working-directory: apps/web
+        run: npm run lint
+
+      - name: Next.js production build
+        working-directory: apps/web
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: npm run build
+
+  e2e-full-stack:
+    name: Full-Stack & Playwright Browser E2E
+    needs: [api-test, worker-test, web-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "tests/**/requirements.txt"
+
+      - name: Install E2E & Playwright dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/e2e/requirements.txt
+          if [ -f tests/e2e/playwright/requirements.txt ]; then
+            pip install -r tests/e2e/playwright/requirements.txt
+          else
+            pip install playwright pytest-playwright
+          fi
+          playwright install --with-deps chromium
+
+      - name: Start full Docker Compose stack (--profile app)
+        run: docker compose --profile app up -d --build
+
+      - name: Wait for API /healthz and Web /api/health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8000/healthz >/dev/null && curl -sf http://localhost:3000/api/health >/dev/null; then
+              echo "Services healthy after ${i} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timed out waiting for API and Web health endpoints"
+          exit 1
+
+      - name: Run API & worker E2E suite
+        working-directory: tests/e2e
+        run: pytest -v --ignore=playwright
+
+      - name: Run Playwright browser E2E suite
+        working-directory: tests/e2e/playwright
+        run: |
+          if [ -f package.json ]; then
+            npm ci
+            npx playwright install --with-deps chromium
+            npx playwright test
+          else
+            pytest -v
+          fi
+
+      - name: Collect container status and logs
+        if: always()
+        run: |
+          docker compose --profile app ps
+          docker compose --profile app logs --tail=200
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose --profile app down -v

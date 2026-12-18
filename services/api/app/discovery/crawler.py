@@ -5,6 +5,8 @@ from urllib.parse import urljoin
 import httpx
 from bs4 import BeautifulSoup
 
+from app.core.config import get_settings
+
 _EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
 _TECH_SIGNATURES: dict[str, tuple[str, ...]] = {
     "Next.js": ("_next/static", "__next_data__", "next.js"),
@@ -127,9 +129,46 @@ async def _try_crawl4ai(url: str) -> CrawlResult | None:
         return None
 
 
+async def _try_crawler_service(url: str, timeout: float = 5.0) -> CrawlResult | None:
+    crawler_url = get_settings().crawler_service_url.strip().rstrip("/")
+    if not crawler_url:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(
+                f"{crawler_url}/crawl",
+                json={"url": url, "timeout": timeout},
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            if not isinstance(data, dict):
+                return None
+            if data.get("error") and not (data.get("markdown") or data.get("title") or data.get("emails")):
+                return None
+            return CrawlResult(
+                url=str(data.get("url") or url),
+                title=str(data.get("title") or ""),
+                description=str(data.get("description") or ""),
+                markdown=str(data.get("markdown") or ""),
+                tech_stack=list(data.get("tech_stack") or []),
+                emails=list(data.get("emails") or []),
+                people=list(data.get("people") or []),
+                social_links=list(data.get("social_links") or []),
+                used_crawl4ai=bool(data.get("used_crawl4ai", False)),
+                error=data.get("error"),
+            )
+    except Exception:
+        return None
+
+
 async def extract_website(domain_or_url: str, timeout: float = 3.5) -> CrawlResult:
     raw = domain_or_url.strip()
     url = raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
+
+    remote_res = await _try_crawler_service(url, timeout)
+    if remote_res is not None:
+        return remote_res
 
     crawl4ai_res = await _try_crawl4ai(url)
     if crawl4ai_res is not None:

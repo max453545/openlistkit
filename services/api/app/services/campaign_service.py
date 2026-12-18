@@ -374,7 +374,7 @@ async def tick_campaign(
         ).scalar_one()
     )
 
-    mailbox_cache: dict[uuid.UUID, Mailbox] = {}
+    mailbox_cache: dict[uuid.UUID, Mailbox | None] = {}
     mb_dispatched_in_tick: dict[uuid.UUID, int] = {}
     settings = get_settings()
 
@@ -428,18 +428,36 @@ async def tick_campaign(
             continue
 
         mb_id = enr.assigned_mailbox_id or (campaign.mailbox_ids[0] if campaign.mailbox_ids else None)
-        if mb_id is None:
-            continue
-        if mb_id not in mailbox_cache:
-            mb = (
-                await db.execute(
-                    select(Mailbox).where(Mailbox.id == mb_id, Mailbox.workspace_id == campaign.workspace_id)
-                )
-            ).scalar_one_or_none()
-            if mb is None:
+        mailbox: Mailbox | None = None
+        if mb_id is not None:
+            if mb_id not in mailbox_cache:
+                mailbox_cache[mb_id] = (
+                    await db.execute(
+                        select(Mailbox).where(Mailbox.id == mb_id, Mailbox.workspace_id == campaign.workspace_id)
+                    )
+                ).scalar_one_or_none()
+            mailbox = mailbox_cache[mb_id]
+
+        if mailbox is None or mailbox.status != "active":
+            for cand_id in campaign.mailbox_ids:
+                if cand_id not in mailbox_cache:
+                    mailbox_cache[cand_id] = (
+                        await db.execute(
+                            select(Mailbox).where(
+                                Mailbox.id == cand_id,
+                                Mailbox.workspace_id == campaign.workspace_id,
+                            )
+                        )
+                    ).scalar_one_or_none()
+            active_mailboxes = [
+                cand
+                for cand_id in campaign.mailbox_ids
+                if (cand := mailbox_cache.get(cand_id)) is not None and cand.status == "active"
+            ]
+            if not active_mailboxes:
                 continue
-            mailbox_cache[mb_id] = mb
-        mailbox = mailbox_cache[mb_id]
+            mailbox = active_mailboxes[dispatched % len(active_mailboxes)]
+            enr.assigned_mailbox_id = mailbox.id
 
         if campaign_sent_today + dispatched >= campaign.daily_limit:
             skipped_ratelimit += 1

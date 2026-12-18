@@ -1,17 +1,19 @@
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.deliverability import WarmupLog
 from app.models.inbox import EmailMessage, EmailThread, SuppressionEntry
 from app.models.leads import Contact
 from app.models.outreach import Campaign, CampaignEnrollment, Mailbox, SendJob
+from app.routers.health import increment_bounce_circuit_trip
 from app.services.audit import record_audit_log
 from app.services.campaign_service import push_send_job
 from app.services.llm import LLMRouter
@@ -52,6 +54,172 @@ def _extract_bounced_email(from_email: str, body_text: str, send_job: SendJob | 
             if not any(tok in m for tok in ("mailer-daemon", "postmaster")):
                 return m
     return low_from
+
+
+async def evaluate_bounce_circuit_breaker(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    mailbox_id: uuid.UUID | None,
+    campaign_id: uuid.UUID | None = None,
+    *,
+    commit: bool = True,
+) -> dict[str, bool]:
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=7)
+    mailbox_paused = False
+    campaign_paused = False
+
+    if mailbox_id is not None:
+        mailbox = (
+            await db.execute(
+                select(Mailbox).where(Mailbox.id == mailbox_id, Mailbox.workspace_id == workspace_id)
+            )
+        ).scalar_one_or_none()
+        if mailbox is not None and mailbox.status == "active":
+            sent_count = int(
+                (
+                    await db.execute(
+                        select(func.count(SendJob.id)).where(
+                            SendJob.workspace_id == workspace_id,
+                            SendJob.mailbox_id == mailbox.id,
+                            SendJob.status == "sent",
+                            SendJob.created_at >= cutoff,
+                        )
+                    )
+                ).scalar_one()
+            )
+            bounce_count = int(
+                (
+                    await db.execute(
+                        select(func.count(EmailMessage.id)).where(
+                            EmailMessage.workspace_id == workspace_id,
+                            EmailMessage.mailbox_id == mailbox.id,
+                            EmailMessage.direction == "inbound",
+                            EmailMessage.event_type == "bounce",
+                            EmailMessage.created_at >= cutoff,
+                        )
+                    )
+                ).scalar_one()
+            )
+            if (
+                sent_count > 0
+                and sent_count >= settings.bounce_rate_min_sent_sample
+                and (bounce_count / sent_count) >= settings.bounce_rate_auto_pause_threshold
+            ):
+                rate = bounce_count / sent_count
+                mailbox.status = "paused"
+                mailbox.last_error = (
+                    f"Auto-paused: bounce rate {rate:.1%} ({bounce_count}/{sent_count}) "
+                    f"exceeded {settings.bounce_rate_auto_pause_threshold:.1%} threshold"
+                )
+                await record_audit_log(
+                    db,
+                    workspace_id=workspace_id,
+                    actor_type="system",
+                    actor_id=str(mailbox.id),
+                    action="mailbox.auto_paused_bounce_rate",
+                    resource_type="mailbox",
+                    resource_id=str(mailbox.id),
+                    details={
+                        "sent_count": sent_count,
+                        "bounce_count": bounce_count,
+                        "bounce_rate": round(rate, 4),
+                        "threshold": settings.bounce_rate_auto_pause_threshold,
+                        "window_days": 7,
+                    },
+                )
+                await db.flush()
+                await dispatch_workspace_webhooks(
+                    db,
+                    workspace_id,
+                    "mailbox.auto_paused",
+                    {
+                        "mailbox_id": str(mailbox.id),
+                        "email": mailbox.email,
+                        "sent_count": sent_count,
+                        "bounce_count": bounce_count,
+                        "bounce_rate": round(rate, 4),
+                        "threshold": settings.bounce_rate_auto_pause_threshold,
+                        "reason": mailbox.last_error,
+                    },
+                )
+                increment_bounce_circuit_trip("mailbox")
+                mailbox_paused = True
+
+    if campaign_id is not None:
+        campaign = (
+            await db.execute(
+                select(Campaign).where(Campaign.id == campaign_id, Campaign.workspace_id == workspace_id)
+            )
+        ).scalar_one_or_none()
+        if campaign is not None and campaign.status == "active":
+            camp_sent_count = int(
+                (
+                    await db.execute(
+                        select(func.count(SendJob.id)).where(
+                            SendJob.workspace_id == workspace_id,
+                            SendJob.campaign_id == campaign.id,
+                            SendJob.status == "sent",
+                        )
+                    )
+                ).scalar_one()
+            )
+            bounced_count = int(
+                (
+                    await db.execute(
+                        select(func.count(CampaignEnrollment.id)).where(
+                            CampaignEnrollment.workspace_id == workspace_id,
+                            CampaignEnrollment.campaign_id == campaign.id,
+                            CampaignEnrollment.status == "bounced",
+                        )
+                    )
+                ).scalar_one()
+            )
+            if (
+                camp_sent_count > 0
+                and camp_sent_count >= settings.bounce_rate_min_sent_sample
+                and (bounced_count / camp_sent_count) >= settings.bounce_rate_auto_pause_threshold
+            ):
+                camp_rate = bounced_count / camp_sent_count
+                campaign.status = "paused"
+                await record_audit_log(
+                    db,
+                    workspace_id=workspace_id,
+                    actor_type="system",
+                    actor_id=str(campaign.id),
+                    action="campaign.auto_paused_bounce_rate",
+                    resource_type="campaign",
+                    resource_id=str(campaign.id),
+                    details={
+                        "sent_count": camp_sent_count,
+                        "bounced_count": bounced_count,
+                        "bounce_rate": round(camp_rate, 4),
+                        "threshold": settings.bounce_rate_auto_pause_threshold,
+                    },
+                )
+                await db.flush()
+                await dispatch_workspace_webhooks(
+                    db,
+                    workspace_id,
+                    "campaign.auto_paused",
+                    {
+                        "campaign_id": str(campaign.id),
+                        "name": campaign.name,
+                        "sent_count": camp_sent_count,
+                        "bounced_count": bounced_count,
+                        "bounce_rate": round(camp_rate, 4),
+                        "threshold": settings.bounce_rate_auto_pause_threshold,
+                    },
+                )
+                increment_bounce_circuit_trip("campaign")
+                campaign_paused = True
+
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
+    return {"mailbox_paused": mailbox_paused, "campaign_paused": campaign_paused}
 
 
 async def process_inbound_event(db: AsyncSession, data: dict[str, str]) -> dict[str, Any]:
@@ -300,6 +468,17 @@ async def process_inbound_event(db: AsyncSession, data: dict[str, str]) -> dict[
             ).scalars().all()
             for enr in enrs:
                 enr.status = "bounced"
+
+        await db.flush()
+        resolved_mb_id = matched_job.mailbox_id if matched_job else (thread.mailbox_id or mailbox_id)
+        resolved_camp_id = campaign_id or (thread.campaign_id if thread else None)
+        await evaluate_bounce_circuit_breaker(
+            db,
+            workspace_id,
+            resolved_mb_id,
+            resolved_camp_id,
+            commit=False,
+        )
 
     elif effective_event == "unsubscribe" or sentiment == "unsubscribe":
         webhook_event = "unsubscribe.recorded"

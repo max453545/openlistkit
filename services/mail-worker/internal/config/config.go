@@ -26,6 +26,8 @@ type Config struct {
 	SMTPDefaultPort          int
 	SMTPTLSInsecureSkip      bool
 	SendConcurrency          int
+	SMTPSendJitterMinMS      int
+	SMTPSendJitterMaxMS      int
 	EnforceRampupCeiling     bool
 	MailpitAPIURL            string
 	IMAPPollInterval         time.Duration
@@ -58,6 +60,8 @@ func Load() (*Config, error) {
 		SMTPDefaultPort:          getenvInt("SMTP_DEFAULT_PORT", 1025),
 		SMTPTLSInsecureSkip:      getenvBool("SMTP_TLS_INSECURE_SKIP_VERIFY", false),
 		SendConcurrency:          getenvInt("SEND_CONCURRENCY", 16),
+		SMTPSendJitterMinMS:      getenvInt("SMTP_SEND_JITTER_MIN_MS", 0),
+		SMTPSendJitterMaxMS:      getenvInt("SMTP_SEND_JITTER_MAX_MS", 0),
 		EnforceRampupCeiling:     getenvBool("ENFORCE_RAMPUP_CEILING", false),
 		MailpitAPIURL:            NormalizeMailpitBaseURL(getenv("MAILPIT_API_URL", "http://localhost:8025")),
 		IMAPPollInterval:         getenvDuration("IMAP_POLL_INTERVAL", 5*time.Second),
@@ -79,6 +83,15 @@ func Load() (*Config, error) {
 	}
 	if cfg.SendConcurrency < 1 {
 		cfg.SendConcurrency = 1
+	}
+	if cfg.SMTPSendJitterMinMS < 0 {
+		cfg.SMTPSendJitterMinMS = 0
+	}
+	if cfg.SMTPSendJitterMaxMS < 0 {
+		cfg.SMTPSendJitterMaxMS = 0
+	}
+	if cfg.SMTPSendJitterMaxMS < cfg.SMTPSendJitterMinMS {
+		cfg.SMTPSendJitterMaxMS = cfg.SMTPSendJitterMinMS
 	}
 	return cfg, nil
 }

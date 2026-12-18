@@ -126,10 +126,45 @@ async def update_mailbox(
             creds["password"] = password_upd
         mailbox.encrypted_credentials = vault_encrypt_json(mailbox.workspace_id, creds)
 
+    clear_last_error = updates.get("status") == "active" and "last_error" not in updates
     for k, v in updates.items():
         if v is not None and hasattr(mailbox, k):
             setattr(mailbox, k, v)
+    if clear_last_error:
+        mailbox.last_error = None
 
+    await db.commit()
+    await db.refresh(mailbox)
+    return mailbox
+
+
+async def resume_mailbox(
+    db: AsyncSession,
+    *,
+    mailbox: Mailbox,
+    actor_type: str,
+    actor_id: str,
+) -> Mailbox:
+    previous_status = mailbox.status
+    previous_error = mailbox.last_error
+    mailbox.status = "active"
+    mailbox.last_error = None
+    await db.flush()
+
+    await record_audit_log(
+        db,
+        workspace_id=mailbox.workspace_id,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        action="mailbox.resumed",
+        resource_type="mailbox",
+        resource_id=str(mailbox.id),
+        details={
+            "email": mailbox.email,
+            "previous_status": previous_status,
+            "previous_error": previous_error,
+        },
+    )
     await db.commit()
     await db.refresh(mailbox)
     return mailbox

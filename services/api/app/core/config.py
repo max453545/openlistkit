@@ -61,11 +61,26 @@ class Settings(BaseSettings):
     prospeo_api_key: str = ""
     pdl_api_key: str = ""
 
-    # Optional Phase 2 DNS Provider Keys
+    # Optional Phase 2 DNS Provider Keys & URLs
     cloudflare_api_token: str = ""
+    cloudflare_api_base_url: str = "https://api.cloudflare.com/client/v4"
     porkbun_api_key: str = ""
     porkbun_secret_key: str = ""
+    porkbun_api_base_url: str = "https://api.porkbun.com/api/json/v3"
     namecheap_api_key: str = ""
+    namecheap_api_base_url: str = "https://api.namecheap.com/xml.response"
+    namecheap_api_user: str = ""
+    namecheap_client_ip: str = ""
+    mailcow_base_url: str = ""
+    mailcow_api_key: str = ""
+    google_workspace_admin_token: str = ""
+    google_workspace_customer_id: str = "my_customer"
+
+    # M7/M8 Deliverability Guardrails, CORS & Optional Crawler Sidecar
+    cors_allowed_origins: str = "http://localhost:3000,*"
+    bounce_rate_auto_pause_threshold: float = 0.05
+    bounce_rate_min_sent_sample: int = 20
+    crawler_service_url: str = ""
 
     # Background Tasks
     background_workers_enabled: bool = True

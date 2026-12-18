@@ -14,6 +14,7 @@ from app.services.mailbox_service import (
     build_oauth_authorize_url,
     create_mailbox,
     handle_oauth_callback,
+    resume_mailbox,
     test_mailbox_connection,
     update_mailbox,
 )
@@ -126,6 +127,27 @@ async def test_mailbox(
         raise AppError(404, "mailbox_not_found", "Mailbox not found")
     res = await test_mailbox_connection(db, mb)
     return MailboxTestResponse(**res)
+
+
+@router.post("/mailboxes/{mailbox_id}/resume", response_model=MailboxOut)
+async def resume_mailbox_route(
+    mailbox_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(require_write_role),
+    db: AsyncSession = Depends(get_db),
+) -> Mailbox:
+    mb = (
+        await db.execute(
+            select(Mailbox).where(Mailbox.id == mailbox_id, Mailbox.workspace_id == ctx.workspace_id)
+        )
+    ).scalar_one_or_none()
+    if mb is None:
+        raise AppError(404, "mailbox_not_found", "Mailbox not found")
+    return await resume_mailbox(
+        db,
+        mailbox=mb,
+        actor_type=ctx.actor_type,
+        actor_id=ctx.actor_id,
+    )
 
 
 @router.get("/oauth/{provider}/authorize")

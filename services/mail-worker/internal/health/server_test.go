@@ -19,6 +19,7 @@ func TestHealthzAndMetrics(t *testing.T) {
 	metrics.RecordVerification("invalid")
 	metrics.RecordSend("sent")
 	metrics.RecordSend("suppressed")
+	metrics.SendJitterApplied.Add(4)
 	metrics.GreylistRetries.Add(3)
 	metrics.RecordInboundEvent("bounce")
 	metrics.WarmupSends.Add(2)
@@ -59,6 +60,8 @@ func TestHealthzAndMetrics(t *testing.T) {
 		`openlistkit_worker_verified_emails_total{status="invalid"} 1`,
 		`openlistkit_worker_sent_emails_total{status="sent"} 1`,
 		`openlistkit_worker_sent_emails_total{status="suppressed"} 1`,
+		`# TYPE openlistkit_worker_send_jitter_applied_total counter`,
+		`openlistkit_worker_send_jitter_applied_total 4`,
 		`openlistkit_worker_greylist_retries_total 3`,
 		`openlistkit_worker_bounces_total 1`,
 		`openlistkit_worker_warmup_sends_total 2`,

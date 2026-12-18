@@ -4,14 +4,17 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/mail"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/openlistkit/openlistkit/services/mail-worker/internal/config"
 	"github.com/openlistkit/openlistkit/services/mail-worker/internal/crypto"
 	"github.com/openlistkit/openlistkit/services/mail-worker/internal/health"
 	"github.com/openlistkit/openlistkit/services/mail-worker/internal/store"
@@ -412,3 +415,376 @@ func TestSkipsAuthWhenServerOmitsAuthExtension(t *testing.T) {
 	}
 }
 
+type spyTransport struct {
+	calls atomic.Int32
+	err   error
+}
+
+func (s *spyTransport) Send(_ context.Context, _ store.Mailbox, _ crypto.MailboxCredentials, _ SMTPMessage) error {
+	s.calls.Add(1)
+	return s.err
+}
+
+func setupJitterTestFixture(t *testing.T, dailyLimit int) (*memSenderStore, *crypto.Vault, string, string, time.Time) {
+	t.Helper()
+	vault, err := crypto.NewVaultFromHex("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatalf("NewVaultFromHex: %v", err)
+	}
+	wsID := "550e8400-e29b-41d4-a716-446655440000"
+	mbID := "550e8400-e29b-41d4-a716-446655440099"
+	encCreds, err := vault.EncryptCredentials(wsID, crypto.MailboxCredentials{
+		Username: "jitter@acme.com",
+		Password: "secret-password",
+	})
+	if err != nil {
+		t.Fatalf("EncryptCredentials: %v", err)
+	}
+	now := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	st := newMemSenderStore()
+	st.mailboxes[mbID] = store.Mailbox{
+		ID:                   mbID,
+		WorkspaceID:          wsID,
+		Email:                "jitter@acme.com",
+		DisplayName:          "Jitter Sender",
+		Provider:             "smtp",
+		SMTPHost:             "127.0.0.1",
+		SMTPPort:             1025,
+		SMTPUseTLS:           false,
+		EncryptedCredentials: encCreds,
+		DailyLimit:           dailyLimit,
+		Status:               "active",
+		CreatedAt:            now,
+	}
+	return st, vault, wsID, mbID, now
+}
+
+func TestComputeJitterDelay(t *testing.T) {
+	t.Run("zero_when_max_non_positive", func(t *testing.T) {
+		for _, tc := range []struct {
+			min time.Duration
+			max time.Duration
+		}{
+			{0, 0},
+			{100 * time.Millisecond, 0},
+			{100 * time.Millisecond, -50 * time.Millisecond},
+		} {
+			eng := &Engine{JitterMin: tc.min, JitterMax: tc.max}
+			if got := eng.computeJitterDelay(); got != 0 {
+				t.Fatalf("computeJitterDelay(%v, %v) = %v, want 0", tc.min, tc.max, got)
+			}
+		}
+	})
+
+	t.Run("returns_min_when_max_lte_min", func(t *testing.T) {
+		for _, tc := range []struct {
+			min  time.Duration
+			max  time.Duration
+			want time.Duration
+		}{
+			{300 * time.Millisecond, 100 * time.Millisecond, 300 * time.Millisecond},
+			{200 * time.Millisecond, 200 * time.Millisecond, 200 * time.Millisecond},
+		} {
+			eng := &Engine{JitterMin: tc.min, JitterMax: tc.max}
+			if got := eng.computeJitterDelay(); got != tc.want {
+				t.Fatalf("computeJitterDelay(%v, %v) = %v, want %v", tc.min, tc.max, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("within_inclusive_range", func(t *testing.T) {
+		engMin := &Engine{
+			JitterMin: 100 * time.Millisecond,
+			JitterMax: 300 * time.Millisecond,
+			RandIntn:  func(int) int { return 0 },
+		}
+		if got := engMin.computeJitterDelay(); got != 100*time.Millisecond {
+			t.Fatalf("min endpoint = %v, want 100ms", got)
+		}
+
+		engMax := &Engine{
+			JitterMin: 100 * time.Millisecond,
+			JitterMax: 300 * time.Millisecond,
+			RandIntn:  func(n int) int { return n - 1 },
+		}
+		if got := engMax.computeJitterDelay(); got != 300*time.Millisecond {
+			t.Fatalf("max endpoint = %v, want 300ms", got)
+		}
+
+		engRand := &Engine{
+			JitterMin: 100 * time.Millisecond,
+			JitterMax: 300 * time.Millisecond,
+		}
+		for i := 0; i < 50; i++ {
+			got := engRand.computeJitterDelay()
+			if got < 100*time.Millisecond || got > 300*time.Millisecond {
+				t.Fatalf("delay %v outside [100ms, 300ms]", got)
+			}
+		}
+	})
+}
+
+func TestSendJitterDisabledSkipsSleep(t *testing.T) {
+	port, captured, mu := startCaptureSMTPServer(t)
+	st, vault, wsID, mbID, now := setupJitterTestFixture(t, 50)
+	mb := st.mailboxes[mbID]
+	mb.SMTPPort = port
+	st.mailboxes[mbID] = mb
+
+	metrics := &health.Metrics{}
+	eng := NewEngine(&config.Config{
+		SMTPDefaultHost:     "127.0.0.1",
+		SMTPDefaultPort:     port,
+		SMTPHeloDomain:      "sender.local",
+		SMTPSendJitterMinMS: 0,
+		SMTPSendJitterMaxMS: 0,
+	}, st, vault, metrics, nil)
+	eng.Now = func() time.Time { return now }
+
+	var sleepCalls atomic.Int32
+	eng.Sleep = func(_ context.Context, _ time.Duration) error {
+		sleepCalls.Add(1)
+		return errors.New("Sleep must not be called when jitter is 0/0")
+	}
+
+	status, err := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+		SendJobID:   "550e8400-e29b-41d4-a716-446655440301",
+		WorkspaceID: wsID,
+		MailboxID:   mbID,
+		ToEmail:     "lead@example.com",
+		Subject:     "Zero Jitter",
+		BodyText:    "Body",
+	})
+	if err != nil || status != "sent" {
+		t.Fatalf("expected sent, got status=%q err=%v", status, err)
+	}
+	if sleepCalls.Load() != 0 {
+		t.Fatalf("expected Sleep not called, got %d calls", sleepCalls.Load())
+	}
+	if got := metrics.SendJitterApplied.Load(); got != 0 {
+		t.Fatalf("expected SendJitterApplied=0, got %d", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*captured) != 1 {
+		t.Fatalf("expected 1 delivered SMTP message, got %d", len(*captured))
+	}
+}
+
+func TestSendJitterAppliedWithinBoundsAndDelivers(t *testing.T) {
+	port, captured, mu := startCaptureSMTPServer(t)
+	st, vault, wsID, mbID, now := setupJitterTestFixture(t, 50)
+	mb := st.mailboxes[mbID]
+	mb.SMTPPort = port
+	st.mailboxes[mbID] = mb
+
+	metrics := &health.Metrics{}
+	eng := NewEngine(&config.Config{
+		SMTPDefaultHost:     "127.0.0.1",
+		SMTPDefaultPort:     port,
+		SMTPHeloDomain:      "sender.local",
+		SMTPSendJitterMinMS: 100,
+		SMTPSendJitterMaxMS: 300,
+	}, st, vault, metrics, nil)
+	eng.Now = func() time.Time { return now }
+
+	if eng.JitterMin != 100*time.Millisecond || eng.JitterMax != 300*time.Millisecond {
+		t.Fatalf("unexpected wired jitter bounds: min=%v max=%v", eng.JitterMin, eng.JitterMax)
+	}
+
+	var sleepMu sync.Mutex
+	var delays []time.Duration
+	eng.Sleep = func(_ context.Context, d time.Duration) error {
+		sleepMu.Lock()
+		delays = append(delays, d)
+		sleepMu.Unlock()
+		return nil
+	}
+
+	jobIDs := []string{
+		"550e8400-e29b-41d4-a716-446655440401",
+		"550e8400-e29b-41d4-a716-446655440402",
+		"550e8400-e29b-41d4-a716-446655440403",
+		"550e8400-e29b-41d4-a716-446655440404",
+	}
+	for i, jid := range jobIDs {
+		switch i {
+		case 0:
+			eng.RandIntn = func(int) int { return 0 }
+		case 1:
+			eng.RandIntn = func(n int) int { return n - 1 }
+		default:
+			eng.RandIntn = nil
+		}
+		status, err := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+			SendJobID:   jid,
+			WorkspaceID: wsID,
+			MailboxID:   mbID,
+			ToEmail:     "lead@example.com",
+			Subject:     "Jittered",
+			BodyText:    "Body",
+		})
+		if err != nil || status != "sent" {
+			t.Fatalf("job %d: expected sent, got status=%q err=%v", i, status, err)
+		}
+	}
+
+	sleepMu.Lock()
+	defer sleepMu.Unlock()
+	if len(delays) != len(jobIDs) {
+		t.Fatalf("expected %d Sleep calls, got %d", len(jobIDs), len(delays))
+	}
+	if delays[0] != 100*time.Millisecond {
+		t.Fatalf("expected lower bound 100ms, got %v", delays[0])
+	}
+	if delays[1] != 300*time.Millisecond {
+		t.Fatalf("expected upper bound 300ms, got %v", delays[1])
+	}
+	for i, d := range delays {
+		if d < 100*time.Millisecond || d > 300*time.Millisecond {
+			t.Fatalf("delay[%d]=%v outside [100ms, 300ms]", i, d)
+		}
+	}
+	if got := metrics.SendJitterApplied.Load(); got != int64(len(jobIDs)) {
+		t.Fatalf("expected SendJitterApplied=%d, got %d", len(jobIDs), got)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*captured) != len(jobIDs) {
+		t.Fatalf("expected %d delivered SMTP messages, got %d", len(jobIDs), len(*captured))
+	}
+}
+
+func TestSendJitterContextCancelAbortsBeforeSend(t *testing.T) {
+	t.Run("default_timer_sleep_deadline_exceeded", func(t *testing.T) {
+		st, vault, wsID, mbID, now := setupJitterTestFixture(t, 50)
+		metrics := &health.Metrics{}
+		spy := &spyTransport{}
+
+		eng := NewEngine(&config.Config{
+			SMTPSendJitterMinMS: 5000,
+			SMTPSendJitterMaxMS: 5000,
+		}, st, vault, metrics, nil)
+		eng.Transport = spy
+		eng.Now = func() time.Time { return now }
+
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+
+		jobID := "550e8400-e29b-41d4-a716-446655440501"
+		status, err := eng.ProcessSendJob(ctx, store.SendJobMessage{
+			SendJobID:   jobID,
+			WorkspaceID: wsID,
+			MailboxID:   mbID,
+			ToEmail:     "lead@example.com",
+			Subject:     "Cancelled",
+			BodyText:    "Body",
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected context.DeadlineExceeded, got status=%q err=%v", status, err)
+		}
+		if status != "" {
+			t.Fatalf("expected empty status on context abort, got %q", status)
+		}
+		if spy.calls.Load() != 0 {
+			t.Fatalf("expected Transport.Send not called, got %d calls", spy.calls.Load())
+		}
+		if got := metrics.SendJitterApplied.Load(); got != 0 {
+			t.Fatalf("expected SendJitterApplied=0 on cancelled sleep, got %d", got)
+		}
+		dailySent, _ := st.GetMailboxDailySent(context.Background(), mbID, now)
+		if dailySent != 0 {
+			t.Fatalf("expected Redis daily sent counter 0, got %d", dailySent)
+		}
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if s, ok := st.statuses[jobID]; ok {
+			t.Fatalf("expected send job status untouched, got %q", s)
+		}
+		if len(st.successCalls) != 0 {
+			t.Fatalf("expected no RecordSendSuccess calls, got %d", len(st.successCalls))
+		}
+	})
+
+	t.Run("explicit_cancel_releases_lock_and_aborts", func(t *testing.T) {
+		st, vault, wsID, mbID, now := setupJitterTestFixture(t, 50)
+		metrics := &health.Metrics{}
+		spy := &spyTransport{}
+
+		eng := NewEngine(&config.Config{
+			SMTPSendJitterMinMS: 100,
+			SMTPSendJitterMaxMS: 300,
+		}, st, vault, metrics, nil)
+		eng.Transport = spy
+		eng.Now = func() time.Time { return now }
+
+		sleepingCh := make(chan struct{})
+		eng.Sleep = func(ctx context.Context, _ time.Duration) error {
+			close(sleepingCh)
+			<-ctx.Done()
+			return ctx.Err()
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		type result struct {
+			status string
+			err    error
+		}
+		doneCh := make(chan result, 1)
+		jobID := "550e8400-e29b-41d4-a716-446655440502"
+		go func() {
+			s, e := eng.ProcessSendJob(ctx, store.SendJobMessage{
+				SendJobID:   jobID,
+				WorkspaceID: wsID,
+				MailboxID:   mbID,
+				ToEmail:     "lead@example.com",
+				Subject:     "Cancelled",
+				BodyText:    "Body",
+			})
+			doneCh <- result{status: s, err: e}
+		}()
+
+		<-sleepingCh
+		cancel()
+
+		res := <-doneCh
+		if !errors.Is(res.err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got status=%q err=%v", res.status, res.err)
+		}
+		if res.status != "" {
+			t.Fatalf("expected empty status on cancel, got %q", res.status)
+		}
+		if spy.calls.Load() != 0 {
+			t.Fatalf("expected Transport.Send not called, got %d calls", spy.calls.Load())
+		}
+		dailySent, _ := st.GetMailboxDailySent(context.Background(), mbID, now)
+		if dailySent != 0 {
+			t.Fatalf("expected Redis daily sent counter 0, got %d", dailySent)
+		}
+		st.mu.Lock()
+		if _, ok := st.statuses[jobID]; ok {
+			st.mu.Unlock()
+			t.Fatalf("expected cancelled job not marked sent/failed")
+		}
+		st.mu.Unlock()
+
+		// Confirm the per-mailbox lock was released so subsequent sends succeed cleanly.
+		eng.JitterMin = 0
+		eng.JitterMax = 0
+		status2, err2 := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+			SendJobID:   "550e8400-e29b-41d4-a716-446655440503",
+			WorkspaceID: wsID,
+			MailboxID:   mbID,
+			ToEmail:     "lead2@example.com",
+			Subject:     "Followup",
+			BodyText:    "Body",
+		})
+		if err2 != nil || status2 != "sent" {
+			t.Fatalf("expected subsequent send to succeed after lock release, got status=%q err=%v", status2, err2)
+		}
+		if spy.calls.Load() != 1 {
+			t.Fatalf("expected 1 Transport.Send call on followup job, got %d", spy.calls.Load())
+		}
+	})
+}

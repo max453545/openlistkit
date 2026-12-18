@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
+	"math/rand"
 	"os"
 	"strconv"
 	"strings"
@@ -76,6 +78,10 @@ type Engine struct {
 	Transport            Transport
 	Metrics              *health.Metrics
 	EnforceRampupCeiling bool
+	JitterMin            time.Duration
+	JitterMax            time.Duration
+	Sleep                func(context.Context, time.Duration) error
+	RandIntn             func(int) int
 	Now                  func() time.Time
 	Logger               *slog.Logger
 
@@ -83,8 +89,37 @@ type Engine struct {
 	mbLocks map[string]*sync.Mutex
 }
 
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 // NewEngine creates a sender Engine wired from runtime config.
 func NewEngine(cfg *config.Config, st Store, vault *crypto.Vault, metrics *health.Metrics, logger *slog.Logger) *Engine {
+	jitterMin := time.Duration(cfg.SMTPSendJitterMinMS) * time.Millisecond
+	jitterMax := time.Duration(cfg.SMTPSendJitterMaxMS) * time.Millisecond
+	if jitterMin < 0 {
+		jitterMin = 0
+	}
+	if jitterMax < 0 {
+		jitterMax = 0
+	}
+	if jitterMax < jitterMin {
+		jitterMax = jitterMin
+	}
+
 	return &Engine{
 		Store: st,
 		Vault: vault,
@@ -97,10 +132,50 @@ func NewEngine(cfg *config.Config, st Store, vault *crypto.Vault, metrics *healt
 		},
 		Metrics:              metrics,
 		EnforceRampupCeiling: cfg.EnforceRampupCeiling,
+		JitterMin:            jitterMin,
+		JitterMax:            jitterMax,
+		Sleep:                sleepWithContext,
+		RandIntn:             rand.Intn,
 		Now:                  func() time.Time { return time.Now().UTC() },
 		Logger:               logger,
 		mbLocks:              make(map[string]*sync.Mutex),
 	}
+}
+
+func (e *Engine) computeJitterDelay() time.Duration {
+	if e.JitterMax <= 0 {
+		return 0
+	}
+	min := e.JitterMin
+	if min < 0 {
+		min = 0
+	}
+	if e.JitterMax <= min {
+		return min
+	}
+	span := e.JitterMax - min
+	randFn := e.RandIntn
+	if randFn == nil {
+		randFn = rand.Intn
+	}
+	var maxN int
+	if int64(span) >= int64(math.MaxInt) {
+		maxN = math.MaxInt
+	} else {
+		maxN = int(span) + 1
+	}
+	if maxN <= 0 {
+		return min
+	}
+	offset := randFn(maxN)
+	if offset < 0 {
+		offset = 0
+	}
+	delay := min + time.Duration(offset)
+	if delay > e.JitterMax {
+		delay = e.JitterMax
+	}
+	return delay
 }
 
 func (e *Engine) lockMailbox(mailboxID string) func() {
@@ -242,7 +317,21 @@ func (e *Engine) ProcessSendJob(ctx context.Context, job store.SendJobMessage) (
 		return "failed", err
 	}
 
-	// 6. Deliver via SMTP.
+	// 6. Optional human-like randomized SMTP send jitter right before delivery.
+	if delay := e.computeJitterDelay(); delay > 0 {
+		sleepFn := e.Sleep
+		if sleepFn == nil {
+			sleepFn = sleepWithContext
+		}
+		if err := sleepFn(ctx, delay); err != nil {
+			return "", err
+		}
+		if e.Metrics != nil {
+			e.Metrics.SendJitterApplied.Add(1)
+		}
+	}
+
+	// 7. Deliver via SMTP.
 	if err := e.Transport.Send(ctx, *mailbox, creds, SMTPMessage{
 		FromEmail: mailbox.Email,
 		ToEmail:   job.ToEmail,
@@ -258,7 +347,7 @@ func (e *Engine) ProcessSendJob(ctx context.Context, job store.SendJobMessage) (
 		return "failed", err
 	}
 
-	// 7. Atomically increment ratelimit:inbox:<mailbox_id>:<YYYY-MM-DD> and persist DB state.
+	// 8. Atomically increment ratelimit:inbox:<mailbox_id>:<YYYY-MM-DD> and persist DB state.
 	if _, err := e.Store.IncrMailboxDailySent(ctx, job.MailboxID, now); err != nil && e.Logger != nil {
 		e.Logger.Warn("failed to increment ratelimit:inbox", "mailbox_id", job.MailboxID, "error", err)
 	}

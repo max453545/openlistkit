@@ -31,6 +31,7 @@ type Metrics struct {
 	SentSuppressed       atomic.Int64
 	SentSkippedRateLimit atomic.Int64
 	SentFailed           atomic.Int64
+	SendJitterApplied    atomic.Int64
 	GreylistRetries      atomic.Int64
 	Bounces              atomic.Int64
 	WarmupSends          atomic.Int64
@@ -183,6 +184,10 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "openlistkit_worker_sent_emails_total{status=\"suppressed\"} %d\n", m.SentSuppressed.Load())
 	fmt.Fprintf(w, "openlistkit_worker_sent_emails_total{status=\"skipped_ratelimit\"} %d\n", m.SentSkippedRateLimit.Load())
 	fmt.Fprintf(w, "openlistkit_worker_sent_emails_total{status=\"failed\"} %d\n", m.SentFailed.Load())
+
+	fmt.Fprintln(w, "# HELP openlistkit_worker_send_jitter_applied_total Total outbound sends delayed by randomized SMTP send jitter.")
+	fmt.Fprintln(w, "# TYPE openlistkit_worker_send_jitter_applied_total counter")
+	fmt.Fprintf(w, "openlistkit_worker_send_jitter_applied_total %d\n", m.SendJitterApplied.Load())
 
 	fmt.Fprintln(w, "# HELP openlistkit_worker_greylist_retries_total Total greylist deferrals scheduled for retry.")
 	fmt.Fprintln(w, "# TYPE openlistkit_worker_greylist_retries_total counter")

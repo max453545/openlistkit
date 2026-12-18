@@ -1,98 +1,390 @@
-# OpenListKit Engineering Roadmap & Production Launch Guide
+# OpenListKit Engineering Roadmap, Free Options & Production Launch Guide
 
 OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email verification, outbound campaign sequencing, domain deliverability, peer warmup, and unified Master Inbox platform built under **AGPLv3**.
 
 ---
 
-## Milestone Status Overview
+## 1. Milestone Status & Checklist
+
+### Engineering Roadmap (`M0`–`M10`) — **11 / 11 Done**
 
 | Milestone | Focus Area | Status | Key Deliverables |
-| --- | --- | --- | --- |
-| **M0** | Foundation, Multi-Tenancy & Vault | Done | Workspace/user RBAC, `olk_live_` API keys, credit `usage_ledger`, audit logs, cross-language AES-256-GCM Vault (`v1:` wire format) |
-| **M1** | Go 3-Stage Email Verifier | Done | `stream:verify_jobs` worker, syntax/disposable/role checks, DNS MX classification, catch-all probing (`cache:catchall:<domain>`), `RCPT TO` probing, `zset:greylist_retry` |
-| **M2** | Hybrid Lead Discovery & AI ICP Search | Done | `pgvector` cosine + `pg_trgm` trigram search, BYO-LLM query parsing, waterfall discovery, credit-backed lead orders, CSV import/export |
-| **M3** | Cold Email Sequencer & AI Copywriter | Done | Multi-step threaded sequences (`In-Reply-To`/`References`), spintax, BYO-LLM sequence drafting, Redis daily send limits, RFC 8058 one-click unsubscribe |
-| **M4** | Master Inbox & HMAC Webhooks | Done | IMAP & Mailpit inbound watcher (`stream:inbound_events`), sentiment/bounce/OOF classification, AI reply drafts, `X-OpenListKit-Signature` webhooks |
-| **M5** | 10-Tool MCP Server & Approval Gates | Done | Streamable HTTP JSON-RPC `/mcp` endpoint (4 read tools + 6 mutating tools with 30-min expiring `approval_requests`) & `packages/mcp-skills/` |
-| **M6** | Managed Domains & Peer Warmup | Done | `/domains` 2048-bit RSA DKIM generation, SPF/DMARC/DKIM/MX live DNS checks, peer warmup ring (`OLK-WARMUP`), spam rescue, auto-reply |
-| **M7** | Deliverability Guardrails & Live Adapters | Done | Bounce-rate circuit breaker, human-like SMTP send jitter, API Prometheus `/metrics`, configurable CORS, live Cloudflare/Porkbun/Namecheap/Mailcow/Google Workspace adapters |
-| **M8** | Optional JS-Rendered Crawler Sidecar | Done | `Crawl4AI` + Chromium FastAPI sidecar (`services/crawler`, `--profile crawler`) with graceful local/HTTP fallback |
-| **M9** | Production Deployment & Observability | Done | Standalone `deploy/prod/docker-compose.prod.yml` + Caddy HTTPS, preflight/backup/restore scripts, Prometheus & Grafana provisioning (`deploy/observability/`) |
-| **M10** | CI, Browser E2E & Live Smoke Harness | Done | GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/`), opt-in live-provider smoke suite (`tests/smoke/`) |
+| :--- | :--- | :--- | :--- |
+| **M0** | Foundation, Multi-Tenancy & Vault | **Done** | Workspace/user RBAC, `olk_live_` API keys, credit `usage_ledger`, audit logs, cross-language AES-256-GCM Vault (`v1:` wire format) |
+| **M1** | Go 3-Stage Email Verifier | **Done** | `stream:verify_jobs` worker, syntax/disposable/role checks, DNS MX classification, catch-all probing (`cache:catchall:<domain>`), `RCPT TO` probing, `zset:greylist_retry`, SOCKS5 proxy support |
+| **M2** | Hybrid Lead Discovery & AI ICP Search | **Done** | `pgvector` cosine + `pg_trgm` trigram search, BYO-LLM query parsing, `$0` domain discovery + email permutation, BYO Apollo/Hunter/Prospeo/PDL waterfall, credit-backed lead orders, CSV import/export |
+| **M3** | Cold Email Sequencer & AI Copywriter | **Done** | Multi-step threaded sequences (`In-Reply-To`/`References`), spintax, BYO-LLM sequence drafting, Redis daily send limits, RFC 8058 one-click unsubscribe + suppression |
+| **M4** | Master Inbox & HMAC Webhooks | **Done** | IMAP & Mailpit inbound watcher (`stream:inbound_events`), sentiment/bounce/OOF/unsubscribe classification, `stop_on_reply`, AI reply drafts, `X-OpenListKit-Signature` webhooks |
+| **M5** | 10-Tool MCP Server & Approval Gates | **Done** | Streamable HTTP JSON-RPC `/mcp` endpoint (4 instant read tools + 6 mutating tools gated by 30-min expiring `approval_requests`) & `packages/mcp-skills/` |
+| **M6** | Managed Domains & Peer Warmup | **Done** | `/domains` 2048-bit RSA DKIM generation, SPF/DMARC/DKIM/MX live DNS checks, peer warmup ring (`OLK-WARMUP`), IMAP spam rescue, single-hop auto-reply |
+| **M7** | Deliverability Guardrails & Live Adapters | **Done** | 7-day bounce-rate circuit breaker + `POST /api/v1/mailboxes/{id}/resume`, human-like SMTP send jitter, API Prometheus `/metrics`, configurable CORS, live Cloudflare/Porkbun/Namecheap/Mailcow/Google Workspace adapters |
+| **M8** | Optional JS-Rendered Crawler Sidecar | **Done** | `Crawl4AI` + Chromium FastAPI sidecar (`services/crawler`, `--profile crawler`) with graceful local/HTTP fallback |
+| **M9** | Production Deployment & Observability | **Done** | Standalone `deploy/prod/docker-compose.prod.yml` + Caddy auto-HTTPS, preflight/backup/restore scripts, Prometheus & Grafana provisioning (`deploy/observability/`) |
+| **M10** | CI, Browser E2E & Live Smoke Harness | **Done** | GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/`), opt-in live-provider smoke suite (`tests/smoke/`) |
+
+#### Completed Engineering Checklist (`M0`–`M10`)
+- [x] **M0:** Postgres 16 + `pgvector`, Redis 7, Mailpit, JWT + `olk_live_` API keys, strict multi-workspace isolation, 10,000 initial credits, Python↔Go AES-256-GCM vault.
+- [x] **M1:** Native Go 3-stage verifier (syntax/hygiene, DNS MX, SMTP `RCPT TO`, greylist backoff, catch-all cache, SOCKS5 relay, optional external plugin hook).
+- [x] **M2:** Website discovery + email permutator, BYO Apollo/Hunter/Prospeo/PDL waterfall, CSV import/export, hybrid `pgvector` + `pg_trgm` AI ICP search.
+- [x] **M3:** Encrypted BYO SMTP/OAuth mailboxes, spintax, threaded multi-step sequences, BYO-LLM copywriter, Redis daily limits, RFC 8058 unsubscribe + suppression.
+- [x] **M4:** IMAP/Mailpit watcher, inbound reply/bounce/OOF/unsubscribe classifier, auto-pause on reply, Master Inbox UI, HMAC-SHA256 webhooks.
+- [x] **M5:** 10-tool Streamable HTTP `/mcp` server (4 read, 6 approval-gated mutating) + `/approvals/[token]` UI + `packages/mcp-skills/`.
+- [x] **M6:** `/domains` 2048-bit RSA DKIM keys, live DNS verification, peer warmup ring (`OLK-WARMUP`), IMAP spam-folder rescue.
+- [x] **M7:** Bounce-rate circuit breaker + mailbox resume + active rotation, randomized SMTP send jitter, API `/metrics`, strict CORS, live DNS/Mailcow adapters.
+- [x] **M8:** Optional `Crawl4AI` + Chromium sidecar (`services/crawler`, `--profile crawler`) wired via `CRAWLER_SERVICE_URL`.
+- [x] **M9:** Hardened Caddy auto-HTTPS Compose stack (`deploy/prod/`), `preflight-check.sh`, `backup-postgres.sh`, `restore-postgres.sh`, Prometheus + Grafana (`openlistkit-overview.json`).
+- [x] **M10:** GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/test_browser_flows.py`), env-gated live-provider smoke tests (`tests/smoke/test_live_providers.py`).
+
+#### Remaining — Operator Setup Required to Run Live Campaigns
+- [ ] Provision a 24/7 VPS (4 GB+ RAM, Ubuntu 24.04, Docker — or **Oracle Cloud Always Free** ARM VM) and point DNS `A` records for `app.<domain>` and `api.<domain>`. *(Or start on **InstaBox Free** for quick \$0 sandbox testing first.)*
+- [ ] Buy 2–3 **secondary lookalike sending domains** and create 2–3 Google Workspace, Microsoft 365, Purelymail, or Zoho Mail Lite mailboxes per domain.
+- [ ] Create and configure `deploy/prod/.env.prod` with strong secrets, HTTPS URLs, a real LLM key, and optional BYO enrichment/DNS keys.
+- [ ] Pass `./deploy/prod/scripts/preflight-check.sh deploy/prod/.env.prod` and boot the production stack with Caddy HTTPS + Prometheus/Grafana.
+- [ ] Run opt-in live-provider smoke tests (`tests/smoke/`) against your real LLM, DNS zone, SMTP mailbox, and email verifier.
+- [ ] Onboard domains on `/domains` (green SPF/DKIM/DMARC/MX), connect & test mailboxes on `/mailboxes` (`SMTP: OK` & `IMAP: OK`), and warm up for **14–21 days**.
+- [ ] Schedule daily PostgreSQL backups (`backup-postgres.sh`), import/discover & verify your first 200–500 targeted leads (enrolling only `valid`), and launch Campaign #1.
+
+#### Optional Future Work (Only If Commercializing as a Public SaaS)
+- [ ] Stripe billing / subscription metering.
+- [ ] Clerk / Enterprise SAML/OIDC SSO.
+- [ ] Multi-tenant global third-party warmup seed network.
+- [ ] Licensed commercial contact / US mobile / buyer-intent data feeds.
 
 ---
 
-## M0–M6: Core Platform Foundation (Done)
-
-- **M0 — Multi-Tenant Control Plane & Vault**: FastAPI async API (`services/api`), PostgreSQL 16 (`pgvector`, `pg_trgm`, `uuid-ossp`), Redis 7 Streams/Rate Limits, JWT + workspace-scoped `olk_live_` API keys, immutable audit log stream, credit ledger, and shared Python/Go AES-256-GCM encryption (`workspace_id` AAD).
-- **M1 & M2 — Verification & Lead Intelligence**: Go `mail-worker` (`services/mail-worker`) executes high-concurrency 3-stage email verification with greylist backoff and 7-day catch-all caching, paired with hybrid semantic + full-text AI ICP search, domain discovery waterfall, lead orders, and CSV pipelines.
-- **M3 & M4 — Sequencing, Master Inbox & Webhooks**: Encrypted SMTP/IMAP/OAuth mailboxes send threaded sequences with per-mailbox Redis daily limits (`ratelimit:inbox:<id>:<date>`), RFC 8058 `List-Unsubscribe`, automatic suppression on opt-outs/bounces, unified Master Inbox triage, AI draft replies, and HMAC-SHA256 webhook delivery.
-- **M5 & M6 — Agentic MCP & Deliverability Engine**: 10-tool `/mcp` JSON-RPC server enforces 30-minute human approval windows on all 6 mutating actions (`/approvals/[token]`), while `/domains` and `/warmup` automate DKIM/SPF/DMARC onboarding, live DNS verification, and peer warmup exchanges.
-
----
-
-## M7–M10: Production Readiness (Done)
-
-### M7 — Deliverability Guardrails, Telemetry & Live Provisioning Adapters
-- **Bounce-Rate Circuit Breaker**: Evaluates 7-day hard-bounce ratios against `BOUNCE_RATE_AUTO_PAUSE_THRESHOLD` (default `0.05` / 5%) once `BOUNCE_RATE_MIN_SENT_SAMPLE` (default `20`) is reached. Automatically pauses offending mailboxes/campaigns, records audit logs & webhooks, rotates active mailboxes on campaign ticks, and provides `POST /api/v1/mailboxes/{mailbox_id}/resume`.
-- **Human-Like Randomized SMTP Send Jitter**: Configurable `SMTP_SEND_JITTER_MIN_MS` and `SMTP_SEND_JITTER_MAX_MS` in `mail-worker` apply randomized context-aware pre-send delays (`15000–45000` ms recommended in production) and expose `openlistkit_worker_send_jitter_applied_total`.
-- **API Prometheus `/metrics` & Configurable CORS**: FastAPI exposes `GET /metrics` (`openlistkit_api_workspaces_total`, `openlistkit_api_mailboxes_total`, `openlistkit_api_campaigns_total`, `openlistkit_api_send_jobs_total`, `openlistkit_api_approvals_pending`, `openlistkit_api_bounce_circuit_trips_total`) and strict `CORS_ALLOWED_ORIGINS` parsing.
-- **Live DNS, Registrar & Mail-Server Adapters**: Live HTTP/XML API integrations for **Cloudflare** (zone record upsert), **Porkbun** (DNS record creation), **Namecheap** (XML `getHosts`/`setHosts` merge), **Mailcow** (domain + DKIM provisioning), and **Google Workspace** (domain verification check + structured DNS records).
-
-### M8 — Optional Crawl4AI JS-Rendered Sidecar (`--profile crawler`)
-- **Sidecar Service (`services/crawler`)**: Dedicated FastAPI + `Crawl4AI` + headless Chromium container on port `8002` exposing `GET /healthz` and `POST /crawl`.
-- **Opt-In Profile & Graceful Fallback**: Enabled with `docker compose --profile app --profile crawler up -d` and `CRAWLER_SERVICE_URL=http://crawler:8002`. When unset or unavailable, `services/api` automatically falls back to local `crawl4ai` or `httpx` + BeautifulSoup extraction.
-
-### M9 — Standalone Production Deployment & Observability Kit
-- **Hardened Production Stack (`deploy/prod/`)**:
-  - `deploy/prod/docker-compose.prod.yml` runs Caddy 2 automatic HTTPS (`deploy/prod/Caddyfile` with security headers and `flush_interval -1` for streaming `/mcp*`), internal-only PostgreSQL 16 (`pgvector`) and Redis 7 (no host ports, no Mailpit), `api`, `mail-worker`, `web`, and optional `--profile crawler` / `--profile observability`.
-  - Enforces production defaults: `ENFORCE_RAMPUP_CEILING=true`, `OAUTH_DEV_MOCK=false`, `SMTP_SEND_JITTER_MIN_MS=15000`, `SMTP_SEND_JITTER_MAX_MS=45000`, and `CORS_ALLOWED_ORIGINS=https://${APP_DOMAIN}`.
-- **Operations & Disaster Recovery (`deploy/prod/scripts/`)**:
-  - `preflight-check.sh <env_file>` verifies strong non-default secrets, `https://` URLs, `OAUTH_DEV_MOCK=false`, `ENFORCE_RAMPUP_CEILING=true`, and non-wildcard CORS before deployment.
-  - `backup-postgres.sh` creates verified `.sql.gz` dumps via `docker compose exec -T postgres pg_dump` with retention pruning; `restore-postgres.sh` validates archive integrity and restores safely.
-- **Prometheus & Grafana (`deploy/observability/`)**:
-  - `prometheus.yml` scrapes `api:8000/metrics` and `mail-worker:8081/metrics`.
-  - Auto-provisioned Grafana datasource and `openlistkit-overview.json` dashboard track verifications, outbound sends, send jitter, bounces, warmup sends/rescues, inbound events, queued send jobs, pending MCP approvals, and bounce circuit-breaker trips.
-
-### M10 — Continuous Integration, Browser E2E & Live Smoke Harness
-- **GitHub Actions CI (`.github/workflows/ci.yml`)**: Runs parallel `api-test` (PostgreSQL `pgvector`, Redis, Mailpit, `ruff`, `alembic upgrade head`, API + crawler `pytest`), `worker-test` (`go vet ./...`, `go test -race -count=1 ./...`), and `web-build` (`tsc`, `lint`, `next build`), followed by full-stack `e2e-full-stack` executing both API/worker E2E (`tests/e2e/`) and Playwright browser E2E (`tests/e2e/playwright/`).
-- **Playwright Interactive Browser E2E (`tests/e2e/playwright/`)**: Exercises real browser login/workspace creation, lead management, verification UI, campaign creation, Master Inbox, `/domains`, `/integrations`, and approval workflows against the live Next.js + FastAPI stack.
-- **Opt-In Live-Provider Smoke Harness (`tests/smoke/`)**: Optional operator-run verification (`make smoke`) for validating real BYO LLM endpoints, live SMTP/IMAP mailboxes, and live DNS/registrar credentials outside offline CI.
+### Core Architecture Summary (`M0`–`M10`)
+- **M0–M6 Platform:** FastAPI (`services/api`), PostgreSQL 16 (`pgvector`, `pg_trgm`, `uuid-ossp`), Redis 7 Streams/Rate Limits, Go `mail-worker` (`services/mail-worker`), Next.js 15 console (`apps/web`), and `packages/mcp-skills/`.
+- **M7 Guardrails & Adapters:** Evaluates 7-day hard-bounce ratios against `BOUNCE_RATE_AUTO_PAUSE_THRESHOLD` (`0.05`) once `BOUNCE_RATE_MIN_SENT_SAMPLE` (`20`) is reached; pauses unhealthy mailboxes/campaigns, records audit logs/webhooks, rotates active mailboxes on campaign ticks, and adds `POST /api/v1/mailboxes/{mailbox_id}/resume`. Adds `SMTP_SEND_JITTER_MIN_MS` / `SMTP_SEND_JITTER_MAX_MS` (`15000–45000` ms recommended in prod) + `openlistkit_worker_send_jitter_applied_total`, API `GET /metrics`, strict `CORS_ALLOWED_ORIGINS`, and live Cloudflare/Porkbun/Namecheap/Mailcow/Google Workspace adapters.
+- **M8 Crawler Sidecar (`services/crawler`):** Optional container on port `8002` (`GET /healthz`, `POST /crawl`), chaining remote `CRAWLER_SERVICE_URL` → local `crawl4ai` → `httpx` + BeautifulSoup.
+- **M9 Production & Observability (`deploy/`):** `deploy/prod/docker-compose.prod.yml` runs Caddy 2 HTTPS (`deploy/prod/Caddyfile` with security headers and `flush_interval -1` on `/mcp*`), internal-only Postgres & Redis, `ENFORCE_RAMPUP_CEILING=true`, `OAUTH_DEV_MOCK=false`, `15–45s` SMTP jitter, preflight/backup/restore scripts, and Prometheus scraping `api:8000/metrics` + `mail-worker:8081/metrics` into Grafana.
+- **M10 CI, Playwright & Live Smoke:** GitHub Actions runs `api-test`, `worker-test`, `web-build`, and `e2e-full-stack` (26 E2E tests + 4 Playwright browser tests), paired with env-gated live-provider smoke tests in `tests/smoke/`.
 
 ---
 
-## Production Launch Operator Checklist
+## 2. Cost & Hosting Paths: Free Testing (Recipe A) vs. Ultra-Lean Production (Recipe B)
 
-Complete every check below before sending live outbound campaigns from a production server:
+### Component-by-Component Free Options (`$0`)
 
-1. **Dedicated Lookalike Sending Domains**
-   - Never send cold outbound sequences from your primary corporate domain (e.g., use `getacme.io` or `acmehq.com` instead of `acme.com`).
-   - Register each sending domain under `/domains`, publish the generated **SPF**, **2048-bit DKIM**, **DMARC** (`p=none` initially, progressing to `quarantine`/`reject`), and tracking subdomain records, and confirm all four green checks via **Check DNS** (`POST /api/v1/domains/{id}/check-dns`).
+| Component | Free Option(s) | Notes & Limits |
+| :--- | :--- | :--- |
+| **OpenListKit + Postgres + Redis + Caddy + Grafana** | Self-hosted AGPLv3 + Let's Encrypt TLS | **$0 forever.** Zero per-seat or sending fees. |
+| **24/7 Cloud VPS** | **Oracle Cloud Always Free** ARM VM (up to 4 OCPU, 24 GB RAM) — or your local PC for dev testing | Runs all 6 containers + `Crawl4AI` + observability comfortably. *(Requires card verification hold; outbound port 25 blocked by default. Do **not** use auto-pausing sandboxes for 24/7 campaigns.)* |
+| **App Hosting Domain** | **DuckDNS** (`myolk-app.duckdns.org` + `myolk-api.duckdns.org`) or FreeDNS | Works with Caddy free Let's Encrypt HTTPS for your console/API. *(Never use free subdomains to send cold emails.)* |
+| **DNS Hosting** | **Cloudflare Free Plan** | **$0** DNS + full API automation with `CloudflareAdapter`. |
+| **LLM (Search, Copy, Triage)** | **Groq** free tier, **Google AI Studio (Gemini)** free tier, **OpenRouter** (`:free` models), or **self-hosted Ollama** | OpenAI-compatible via `LLM_BASE_URL` + `LLM_API_KEY`. |
+| **Lead Sourcing** | Built-in **$0 website discovery** + email permutation + CSV import + free tiers on **Apollo / Hunter / Prospeo** | Combine `$0` discovery + CSVs with ~25–100 free monthly API lookups per provider. |
+| **Email Verification** | Built-in **Go 3-Stage Verifier** | Syntax/role/disposable + DNS MX are always **$0**; live `RCPT TO` is **$0** with open port 25 (or via optional SOCKS5/BYO verifier on port-25-blocked hosts). |
+| **Warmup & Guardrails** | Built-in **peer warmup ring, IMAP spam rescue & bounce circuit breaker** | **$0** (replaces paid warmup subscriptions). |
 
-2. **14–21 Day Domain & Mailbox Warmup (`ENFORCE_RAMPUP_CEILING=true`)**
-   - Enable peer warmup on every new mailbox for **14–21 days** before launching full cold outreach.
-   - Keep `ENFORCE_RAMPUP_CEILING=true` (enforced by default in `deploy/prod/docker-compose.prod.yml`) so combined warmup + campaign daily sends respect each mailbox's `current_daily_cap` ramp ceiling.
-   - Keep randomized SMTP send jitter enabled (`SMTP_SEND_JITTER_MIN_MS=15000`, `SMTP_SEND_JITTER_MAX_MS=45000`) to avoid burst-pattern throttling.
+### What NOT to Use for Real Cold Outreach
+- **Free `@gmail.com` / `@outlook.com`:** Low limits, low B2B trust, rapid suspension on unsolicited outreach *(use only for self-tests)*.
+- **Free Brevo / SendGrid / Mailgun / Resend accounts:** Transactional relays strictly ban cold email and suspend accounts automatically.
+- **Zoho Mail Forever Free tier:** Disables **SMTP & IMAP**, which OpenListKit requires to send and ingest replies.
+- **Free `duckdns.org` / dynamic-DNS domains as sender addresses:** Heavily penalized by spam filters.
 
-3. **Target `<2%` Hard Bounce Rate & Pre-Verify Every List**
-   - Always run imported/discovered contacts through the 3-stage email verifier before enrolling them in campaigns; exclude `invalid` and treat `catch_all`/`risky` conservatively.
-   - Keep the bounce-rate circuit breaker enabled (`BOUNCE_RATE_AUTO_PAUSE_THRESHOLD=0.05`, `BOUNCE_RATE_MIN_SENT_SAMPLE=20`) so any mailbox or campaign spiking above threshold is automatically paused and surfaced for investigation before domain reputation degrades.
+### Two Recommended Recipes
 
-4. **Configure BYO LLM, Enrichment & Provisioning Keys**
-   - Set `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and `EMBEDDING_MODEL` for AI ICP search, sequence drafting, and inbox reply drafts.
-   - Add optional BYO enrichment keys (`APOLLO_API_KEY`, `HUNTER_API_KEY`, `PROSPEO_API_KEY`, `PDL_API_KEY`) and DNS/mail-server tokens (`CLOUDFLARE_API_TOKEN`, `PORKBUN_*`, `NAMECHEAP_*`, `MAILCOW_*`, `GOOGLE_WORKSPACE_ADMIN_TOKEN`) in `deploy/prod/.env.prod` as needed.
+- **Recipe A — 100% Free (`$0`) Sandbox & End-to-End Validation:**
+  - **Host:** Local PC (`docker compose --profile app up -d`) **or** InstaBox Free **or** Oracle Cloud Always Free + DuckDNS (`myolk-app.duckdns.org` / `myolk-api.duckdns.org`).
+  - **LLM:** Free Groq / Gemini / OpenRouter `:free` / Ollama.
+  - **Leads & Verification:** CSV import + `$0` discovery + DNS/MX verification.
+  - **Mailboxes (test only):** Mailpit sandbox (`:8025`) or 1 spare Gmail App Password sending **only to your own second test address**.
 
-5. **Verify Outbound Port 25 / SOCKS5 Verification & IP Reputation**
-   - Many cloud VPS providers block outbound TCP port `25` by default. Confirm port `25` connectivity from the `mail-worker` host for live `RCPT TO` verification, or configure `SMTP_VERIFY_PROXY_URL` to route verification probes through an authorized SOCKS5/HTTP proxy.
-   - Confirm clean reverse DNS (`PTR` record) and zero blocklist hits for self-hosted SMTP IPs.
+- **Recipe B — Ultra-Lean Real Cold Campaigns (Lowest Cost for Real Replies):**
+  - **VPS + DNS + LLM + Warmup + Monitoring:** **$0** via Oracle Cloud Always Free + Cloudflare Free + Groq/Ollama + OpenListKit built-in tools *(or a ~$4–$6/mo Hetzner/DigitalOcean VPS if Oracle capacity is unavailable or you want an easier firewall)*.
+  - **1–2 Secondary `.com` Domains:** ~\$10/yr (~₹850–₹950/yr) each via Cloudflare Registrar or Porkbun.
+  - **Cheapest Working SMTP+IMAP Mailboxes:**
+    - **Purelymail:** ~\$10/yr total across multiple custom domains/inboxes (full SMTP + IMAP).
+    - **Zoho Mail Lite (India):** ~₹60–₹80/mailbox/mo (includes SMTP + IMAP on `.in` hosts).
+    - **Google Workspace / Microsoft 365:** Higher monthly cost, strongest primary-inbox placement as you scale.
 
-6. **Secrets, HTTPS/TLS & Preflight Verification**
-   - Copy `deploy/prod/.env.prod.example` to `deploy/prod/.env.prod` and generate strong unique credentials:
-     - `JWT_SECRET` (`>= 32` random characters)
-     - `ENCRYPTION_MASTER_KEY` (`openssl rand -hex 32`)
-     - Strong unique `POSTGRES_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`
-     - `OAUTH_DEV_MOCK=false`
-     - `APP_BASE_URL=https://...`, `API_BASE_URL=https://...`, `NEXT_PUBLIC_API_URL=https://...`
-     - Explicit `CORS_ALLOWED_ORIGINS=https://<APP_DOMAIN>` (no `*` wildcard)
-   - Run `./deploy/prod/scripts/preflight-check.sh deploy/prod/.env.prod` (or `make preflight`) before starting containers.
-   - After `docker compose -f deploy/prod/docker-compose.prod.yml --env-file deploy/prod/.env.prod up -d`, verify Caddy TLS issuance, `https://<API_DOMAIN>/healthz`, `https://<APP_DOMAIN>/api/health`, and schedule automated `deploy/prod/scripts/backup-postgres.sh` cron backups.
+---
+
+## 3. Using InstaBox Free (`instabox.sh`) for Testing (and Why Not 24/7 Production)
+
+### When InstaBox Works vs. When It Doesn't
+- **Great for Recipe A (10-minute `$0` testing & walkthrough):**
+  - Free plan includes `4 vCPU / 8 GiB RAM / 20 GiB` persistent `/data` storage, Debian Linux with root and **Docker + Compose preinstalled**, no credit card needed, and **built-in public HTTPS URLs** for any port (so you can skip DuckDNS and Caddy while testing).
+- **Cannot run live 24/7 cold campaigns or 14–21 day warmup (Recipe B):**
+  1. **Fixed 30-minute idle auto-pause:** Free plan machines pause automatically after 30 idle minutes (cannot be disabled). When paused, campaign scheduling, IMAP reply/bounce ingestion, `stop_on_reply`, the bounce circuit breaker, peer warmup, and backup crons all stop.
+  2. **Max continuous runtime + forced cooldown:** Free runs start at 120 minutes (extending up to 480 min under active load), then force a mandatory cooldown (`5–20 min`, escalating to `60–135 min` on repeated runs) during which public URLs return `409`. Prospects clicking `List-Unsubscribe` during cooldown receive an error.
+  3. **Terms of Service ban keep-alive hacks:** Scheduled pings, busy loops, or external wake scripts to bypass Free tier auto-pause violate InstaBox's ToS and trigger automatic locks.
+  4. **Cost comparison:** Keeping InstaBox Pro online 24/7 at `4 vCPU / 8 GiB` (~$0.034/hr ≈ ~$24/mo) costs much more than **Oracle Cloud Always Free ($0/mo)** or a standard 24/7 VPS ($4–$6/mo).
+
+### 10-Minute InstaBox Free Test Setup (Recipe A)
+1. Create a Free machine (`4 vCPU / 8 GiB`, default template with Docker installed) on `instabox.sh`.
+2. Clone OpenListKit under `/data` (persistent storage so files survive pauses):
+   ```bash
+   cd ~
+   git clone https://github.com/max453545/openlistkit.git
+   cd openlistkit
+   ```
+3. Publish ports **`3000`** (Web Console), **`8000`** (API), and optionally **`8025`** (Mailpit webmail UI) in InstaBox to get public HTTPS URLs for `3000` and `8000`.
+4. Start the stack with your InstaBox HTTPS URLs and free LLM (replace URLs/key):
+   ```bash
+   NEXT_PUBLIC_API_URL="https://<your-instabox-8000-url>" \
+   API_BASE_URL="https://<your-instabox-8000-url>" \
+   APP_BASE_URL="https://<your-instabox-3000-url>" \
+   CORS_ALLOWED_ORIGINS="https://<your-instabox-3000-url>" \
+   LLM_BASE_URL="https://api.groq.com/openai/v1" \
+   LLM_API_KEY="gsk_..." \
+   LLM_MODEL="llama-3.3-70b-versatile" \
+   docker compose --profile app up -d --build
+   ```
+5. Test signup, AI ICP search, CSV import, 3-stage verification, campaign execution, Mailpit or test-Gmail sending, Master Inbox triage, `/domains`, and `/mcp`.
+6. **When ready to move to a 24/7 host (Oracle Free or VPS):**
+   - Back up Postgres on InstaBox (`./deploy/prod/scripts/backup-postgres.sh`), download the `.sql.gz` archive, and restore it on your 24/7 server with `./deploy/prod/scripts/restore-postgres.sh <archive.sql.gz>`.
+
+---
+
+## 4. Master Continuity Map (Free / Ultra-Lean → Production Runbook)
+
+| Standard Production Step | Free / Ultra-Lean Adjustment | Next Step |
+| :--- | :--- | :--- |
+| **Step 1.1 & 1.2** (VPS + UFW) | Replace with **Oracle Cloud Always Free** ARM VM + Oracle's **two firewalls** (VCN Security List + Ubuntu `iptables`) | → Step 1.3 (DuckDNS or Custom) |
+| **Step 1.3** (DNS Records) | **Recipe A:** Use **2 free DuckDNS subdomains** (`myolk-app.duckdns.org`, `myolk-api.duckdns.org`)<br>**Recipe B:** Use `app.<domain>` + `api.<domain>` `A` records | → Step 1.4 |
+| **Step 1.4** (Port-25 Check) | Oracle Cloud blocks outbound port 25 by default — DNS MX + syntax still work at `$0`; use BYO verifier/SOCKS5 or external CSV verify for Stage 2 SMTP | → Step 2 |
+| **Step 2** (Sending Domains & Mailboxes) | **Recipe A:** Skip custom domains; test only to your own second address with 1 spare Gmail App Password or Mailpit<br>**Recipe B:** 1–2 `.com` domains + **Purelymail** or **Zoho Mail Lite India** | → Step 3 |
+| **Step 3.3** (`.env.prod` LLM & Keys) | Use **Groq**, **Google AI Studio Gemini**, **OpenRouter `:free`**, or **Ollama** (`EMBEDDING_MODEL=` blank unless using OpenAI/Ollama) + free Hunter/Apollo/Prospeo tiers | → Step 4 |
+| **Steps 4 → 7** (Deploy, Smoke, Warmup, Launch) | Follow Steps 4–7 exactly as written; when upgrading DuckDNS → custom ops domain, follow **Step 7.5** (zero data loss) | Live Campaigns |
+
+---
+
+## 5. Detailed Step-by-Step Production Deployment & Launch Runbook
+
+### Step 1 — Provision Server, Firewall, DNS & Port-25 Check
+
+#### 1.1 Provision the Server
+- **Option A — Standard Paid VPS (~$4–$6/mo):** Ubuntu 24.04 LTS, **4 GB RAM / 2 vCPU / 40+ GB SSD** (8 GB RAM if enabling `--profile crawler`), e.g., Hetzner, DigitalOcean, Linode, or Vultr. Install Docker + lock UFW:
+  ```bash
+  sudo apt-get update && sudo apt-get install -y ca-certificates curl git ufw netcat-openbsd
+  curl -fsSL https://get.docker.com | sudo sh
+  sudo usermod -aG docker "$USER" && newgrp docker
+
+  sudo ufw default deny incoming
+  sudo ufw default allow outgoing
+  sudo ufw allow OpenSSH
+  sudo ufw allow 80/tcp
+  sudo ufw allow 443/tcp
+  sudo ufw allow 443/udp
+  sudo ufw enable
+  ```
+
+- **Option B — Oracle Cloud Always Free ARM VM ($0/mo):**
+  1. Sign up at `cloud.oracle.com` (choose Home Region e.g. **India West (Mumbai)** or **India South (Hyderabad)**).
+  2. Create Compute Instance: **Canonical Ubuntu 24.04**, shape **Ampere (`VM.Standard.A1.Flex`)** with **2 OCPU + 12 GB RAM** (up to 4 OCPU + 24 GB RAM Always Free), public IPv4 enabled, save SSH key. *(Retry across Availability Domains `AD-1`/`AD-2`/`AD-3` if out of host capacity.)*
+  3. **Open Oracle Firewall #1 (VCN Security List):** Instance → **Subnet** → **Default Security List** → Add Ingress Rules from `0.0.0.0/0` for:
+     - `TCP` port `80`
+     - `TCP` port `443`
+     - `UDP` port `443`
+  4. **Open Oracle Firewall #2 (Ubuntu `iptables`):** Oracle Ubuntu images drop non-22 traffic before `ufw`. Run via SSH:
+     ```bash
+     sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+     sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+     sudo iptables -I INPUT 6 -m state --state NEW -p udp --dport 443 -j ACCEPT
+     sudo netfilter-persistent save 2>/dev/null || sudo iptables-save | sudo tee /etc/iptables/rules.v4 >/dev/null
+
+     sudo apt-get update && sudo apt-get install -y ca-certificates curl git netcat-openbsd
+     curl -fsSL https://get.docker.com | sudo sh
+     sudo usermod -aG docker "$USER" && newgrp docker
+     ```
+  5. All OpenListKit Docker services build and run natively on ARM64 (`aarch64`).
+
+#### 1.2 Point App & API DNS Records (`<yourdomain>` Explanation)
+Replace `<yourdomain>` with a real domain you control DNS for (**hosting domain** — separate from your main brand domain, because `api.<yourdomain>` appears inside `List-Unsubscribe` headers):
+- **Option 1 — Paid Ops Domain (Recommended for production):** Buy 1 domain (e.g., `myoutreachops.com`) and create two `A` records pointing to your VPS public IP (Cloudflare proxy **OFF / DNS-only / grey cloud** so Caddy issues Let's Encrypt certs):
+  - `app` (`app.myoutreachops.com`) → `<VPS_IP>`
+  - `api` (`api.myoutreachops.com`) → `<VPS_IP>`
+- **Option 2 — Free DuckDNS (Recipe A / Testing):** On `duckdns.org`, create two free subdomains (`myolk-app.duckdns.org` and `myolk-api.duckdns.org`) and point both to `<VPS_IP>`.
+
+Confirm DNS propagation:
+```bash
+dig +short app.myoutreachops.com A
+dig +short api.myoutreachops.com A
+```
+
+#### 1.3 Check Outbound Port 25 (For Live Verification)
+Test if your VPS allows outbound TCP port `25` for non-sending `RCPT TO` probes:
+```bash
+nc -zv -w 4 gmail-smtp-in.l.google.com 25
+```
+- **`succeeded`:** Direct Go Stage 2 SMTP verification works (`SMTP_VERIFY_PROXY_URL=` empty).
+- **Blocked/Timed out (always true on Oracle Free):**
+  1. Syntax + disposable + role + DNS/MX verification still work at `$0`.
+  2. For real Stage 2 SMTP & catch-all verification, either:
+     - Request a port-25 unblock from your VPS host (non-Oracle VPS), **or**
+     - Route probes via a SOCKS5 relay (`SMTP_VERIFY_PROXY_URL=socks5://user:pass@proxy-host:1080`), **or**
+     - Plug in `EXTERNAL_CATCHALL_PROVIDER` + `EXTERNAL_CATCHALL_API_KEY` (MillionVerifier / BounceBan / Scrubby), **or** export unverified leads, run a bulk verify pass externally, and re-import verified addresses.
+
+---
+
+### Step 2 — Secondary Sending Domains & Mailboxes
+
+#### 2.1 Buy Lookalike Sending Domains (Never Mail From Your Primary Brand Domain)
+- Buy **2–3 lookalike domains** (e.g., `getacme.com`, `tryacme.io`, `acmehq.co`) on Cloudflare Registrar or Porkbun.
+- Set a `301` redirect from each lookalike root (`https://getacme.com`) to your main website (`https://acme.com`).
+
+#### 2.2 Create Mailboxes (2–3 Per Domain = 6–9 Total) & Prepare Credentials
+Target **15–30 cold sends/day per mailbox** after warmup. Pick one provider tier:
+- **Google Workspace:** Enable 2FA + IMAP → generate an App Password per inbox (`smtp.gmail.com:587` TLS, `imap.gmail.com:993` TLS) — or set up OAuth2 (`https://api.<yourdomain>/api/v1/oauth/google/callback`).
+- **Microsoft 365:** Enable `SMTP AUTH` per user in M365 Admin Center (`smtp.office365.com:587` TLS, `outlook.office365.com:993` TLS) — or OAuth2 (`https://api.<yourdomain>/api/v1/oauth/microsoft/callback`).
+- **Purelymail (Lowest-cost multi-domain, ~$10/yr):** Complete DNS setup in Cloudflare → generate per-inbox App Passwords (`smtp.purelymail.com:587` TLS, `imap.purelymail.com:993` TLS).
+- **Zoho Mail Lite India (~₹60–₹80/inbox/mo):** Verify domain + enable IMAP + generate App Passwords (`smtp.zoho.in:587` TLS, `imap.zoho.in:993` TLS; use `.com` for US DC).
+- **Mailcow (Self-Hosted):** Set `MAILCOW_BASE_URL` and `MAILCOW_API_KEY` for automated domain + DKIM onboarding.
+
+*(In Recipe A testing, skip paid domains/mailboxes and use Mailpit or 1 spare Gmail App Password sending only to your own second inbox.)*
+
+---
+
+### Step 3 — Clone Repo & Configure `deploy/prod/.env.prod`
+
+#### 3.1 Copy Production Template & Generate Strong Secrets
+```bash
+git clone https://github.com/max453545/openlistkit.git
+cd openlistkit
+cp deploy/prod/.env.prod.example deploy/prod/.env.prod
+chmod 600 deploy/prod/.env.prod
+
+printf "JWT_SECRET=%s\n" "$(openssl rand -base64 48 | tr -d '\n')"
+printf "ENCRYPTION_MASTER_KEY=%s\n" "$(openssl rand -hex 32)"
+printf "POSTGRES_PASSWORD=%s\n" "$(openssl rand -base64 24 | tr -d '\n')"
+printf "GRAFANA_ADMIN_PASSWORD=%s\n" "$(openssl rand -base64 24 | tr -d '\n')"
+```
+> Save `ENCRYPTION_MASTER_KEY` in a password manager — it encrypts all mailbox credentials, OAuth tokens, DKIM private keys, and webhook secrets in PostgreSQL.
+
+#### 3.2 Configure `deploy/prod/.env.prod`
+Refer to [`deploy/prod/.env.prod.example`](../deploy/prod/.env.prod.example):
+1. **Domains & Hardened Guardrails:** Set `APP_DOMAIN`, `API_DOMAIN`, `ACME_EMAIL`, `https://` `APP_BASE_URL`/`API_BASE_URL`/`NEXT_PUBLIC_API_URL`, explicit `CORS_ALLOWED_ORIGINS=https://<APP_DOMAIN>` (no `*`), `OAUTH_DEV_MOCK=false`, `ENFORCE_RAMPUP_CEILING=true`, `BOUNCE_RATE_AUTO_PAUSE_THRESHOLD=0.05`, `BOUNCE_RATE_MIN_SENT_SAMPLE=20`, `SMTP_SEND_JITTER_MIN_MS=15000`, `SMTP_SEND_JITTER_MAX_MS=45000`.
+2. **Choose an LLM Configuration** *(leave `EMBEDDING_MODEL=` empty for Groq/OpenRouter so `LLMRouter` uses fast local deterministic embeddings)*:
+   - **Groq (Free):** `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_API_KEY=gsk_...`, `LLM_MODEL=llama-3.3-70b-versatile`, `EMBEDDING_MODEL=`
+   - **Google AI Studio Gemini (Free):** `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_API_KEY=AIza...`, `LLM_MODEL=gemini-2.5-flash`, `EMBEDDING_MODEL=`
+   - **OpenRouter (`:free`):** `LLM_BASE_URL=https://openrouter.ai/api/v1`, `LLM_API_KEY=sk-or-...`, `LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free`, `EMBEDDING_MODEL=`
+   - **Self-Hosted Ollama (on Oracle 24 GB VM):** Install Ollama, bind `OLLAMA_HOST=0.0.0.0:11434` (do **not** open `11434` publicly), pull `llama3.2` + `nomic-embed-text`, and set `LLM_BASE_URL=http://172.17.0.1:11434/v1`, `LLM_MODEL=llama3.2`, `EMBEDDING_MODEL=nomic-embed-text`.
+   - **OpenAI:** `LLM_BASE_URL=https://api.openai.com/v1`, `LLM_API_KEY=sk-...`, `LLM_MODEL=gpt-4o-mini`, `EMBEDDING_MODEL=text-embedding-3-small`.
+3. **Optional Keys:**
+   - Lead enrichment: `APOLLO_API_KEY`, `HUNTER_API_KEY`, `PROSPEO_API_KEY`, `PDL_API_KEY` (all have free tiers to start).
+   - DNS / registrar automation: `CLOUDFLARE_API_TOKEN`, `PORKBUN_*`, `NAMECHEAP_*`, `MAILCOW_*`, `GOOGLE_WORKSPACE_*`.
+   - Optional JS-rendered crawler: `CRAWLER_SERVICE_URL=http://crawler:8002` (only when launching with `--profile crawler`).
+
+---
+
+### Step 4 — Preflight Check, Deploy & Access Grafana
+
+1. **Validate configuration:**
+   ```bash
+   ./deploy/prod/scripts/preflight-check.sh deploy/prod/.env.prod
+   ```
+   Fix any `[FAIL]` warnings until it reports `Preflight PASSED`.
+
+2. **Launch production stack:**
+   ```bash
+   # Core + Prometheus & Grafana observability (add --profile crawler if CRAWLER_SERVICE_URL is set)
+   docker compose -f deploy/prod/docker-compose.prod.yml \
+     --env-file deploy/prod/.env.prod \
+     --profile observability \
+     up -d --build
+   ```
+
+3. **Verify HTTPS & health endpoints (~30s for Let's Encrypt issuance):**
+   ```bash
+   docker compose -f deploy/prod/docker-compose.prod.yml --env-file deploy/prod/.env.prod ps
+   curl -sf https://<API_DOMAIN>/healthz
+   curl -sf https://<APP_DOMAIN>/api/health
+   ```
+
+4. **Open Grafana privately over SSH tunnel** (ports `3001`/`9090` stay bound to `127.0.0.1` on the VPS):
+   ```bash
+   # Run from your local computer:
+   ssh -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 ubuntu@<VPS_IP>
+   ```
+   Browse `http://localhost:3001`, log in with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`, and inspect the **OpenListKit Overview** dashboard.
+
+---
+
+### Step 5 — Run Opt-In Live-Provider Smoke Tests
+
+Validate your real keys against [`tests/smoke/test_live_providers.py`](../tests/smoke/test_live_providers.py) before launching campaigns (DNS checks are strictly read-only):
+
+```bash
+python3 -m venv /tmp/olk-smoke-venv
+/tmp/olk-smoke-venv/bin/pip install -q pytest httpx
+
+# 1. Live LLM
+LIVE_LLM_SMOKE=1 LLM_BASE_URL="..." LLM_API_KEY="..." LLM_MODEL="..." \
+  /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
+
+# 2. Cloudflare DNS read-only check
+LIVE_CLOUDFLARE_ZONE="getacme.com" CLOUDFLARE_API_TOKEN="..." \
+  /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
+
+# 3. Live SMTP STARTTLS + AUTH handshake
+LIVE_SMTP_HOST="smtp.purelymail.com" LIVE_SMTP_PORT=587 LIVE_SMTP_USE_TLS=true \
+  LIVE_SMTP_USER="alex@getacme.com" LIVE_SMTP_PASS="..." \
+  /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
+
+# 4. Live email verification through your deployed API
+API_BASE_URL="https://<API_DOMAIN>" LIVE_VERIFY_EMAIL="you@gmail.com" \
+  /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
+
+rm -rf /tmp/olk-smoke-venv
+```
+
+---
+
+### Step 6 — Onboard Domains, Connect Mailboxes & Warm Up (Days 1–14)
+
+1. **Create Workspace:** Sign up at `https://<APP_DOMAIN>/signup`.
+2. **Configure Sending Domains (`/domains`):**
+   - Add each lookalike domain (`getacme.com`, etc.) and publish **SPF**, **DKIM**, **DMARC** (`p=none` for 30 days, then `p=quarantine`), and tracking `CNAME`.
+   - **Important for Google Workspace / Microsoft 365:** Google/M365 sign outbound mail with their own selector (`google._domainkey` / `selector1._domainkey`), so ensure that selector's TXT/CNAME record from Google Admin / Defender is published alongside SPF (`include:_spf.google.com` or `include:spf.protection.outlook.com`) and DMARC.
+   - Click **Check DNS** until SPF, DKIM, DMARC, and MX are all green.
+3. **Connect Mailboxes (`/mailboxes`):**
+   - Add all sending inboxes (SMTP + IMAP credentials or OAuth, `Daily Limit = 25`), then click **Test Connection** on **every inbox** and verify `SMTP: OK` and `IMAP: OK`.
+4. **Enable Warmup (14–21 Days):**
+   - Enable warmup across your mailboxes (`current_daily_cap = 5`, `ramp_increment = 2`, `daily_target = 25`, `reply_rate_percent = 30`).
+   - With `ENFORCE_RAMPUP_CEILING=true`, `mail-worker` restricts combined warmup + campaign daily volume along `1 → 5 → 9 → 13 → 17 → 21 → 25/day` and rescues `OLK-WARMUP` emails from Spam/Junk into `INBOX` (`\Flagged`).
+
+---
+
+### Step 7 — Backups, First Campaign Launch & Domain Upgrades (Day 14+)
+
+#### 7.1 Automate Daily PostgreSQL Backups
+Test [`deploy/prod/scripts/backup-postgres.sh`](../deploy/prod/scripts/backup-postgres.sh) and add a daily cron (`crontab -e`):
+```bash
+cd ~/openlistkit && ./deploy/prod/scripts/backup-postgres.sh
+ls -lh backups/postgres/
+```
+```cron
+0 3 * * * cd /home/ubuntu/openlistkit && ./deploy/prod/scripts/backup-postgres.sh >> /var/log/openlistkit-backup.log 2>&1
+```
+Restore anytime with `./deploy/prod/scripts/restore-postgres.sh backups/postgres/<file>.sql.gz`.
+
+#### 7.2 Source & Triple-Verify Leads (`/leads` & `/enrichment`)
+- Start with a focused list of **200–500 high-fit ICP contacts** via CSV import, `$0` website discovery, BYO Apollo/Hunter/Prospeo/PDL keys, and AI ICP Search.
+- Run **Bulk Verify** in `/enrichment` and enroll **only `valid`** contacts (keep hard bounce rate **< 2%**; the circuit breaker auto-pauses mailboxes/campaigns at `5%`).
+
+#### 7.3 Configure & Launch Campaign #1 (`/campaigns`)
+- Assign all warmed mailboxes for automatic inbox rotation.
+- Match **Timezone + Send Window** to prospects' business hours (e.g., `08:30–17:00`).
+- Recommended deliverability toggles:
+  - `Include RFC 8058 Unsubscribe`: **ON**
+  - `Stop on Reply`: **ON**
+  - `Track Opens`: **OFF** *(improves primary-inbox placement)*
+  - `Daily Limit`: start at **50–100/day total** (15–20/day per inbox).
+- Write 2–3 short plain-text steps (60–90 words, light spintax, `0–1` link in Step 1, `delay_days: 3–5`, `is_reply_in_thread: true`).
+
+#### 7.4 Daily Inbox Triage, Grafana Monitoring & Optional MCP Client
+- Open **`/inbox`** daily to reply to `positive`-classified leads immediately.
+- If the bounce-rate circuit breaker auto-pauses a mailbox in `/mailboxes`, clean your lead list before clicking Resume (`POST /api/v1/mailboxes/{id}/resume`).
+- Monitor sends, bounces, warmup rescues, and circuit trips in Grafana (`openlistkit-overview.json`).
+- **Optional AI Agent MCP:** Create an API key (`olk_live_...`) in `/integrations`, configure [`packages/mcp-skills/mcp.json`](../packages/mcp-skills/mcp.json) against `https://<API_DOMAIN>/mcp`, and approve any mutating tool calls inside `/integrations` within 30 minutes.
+
+#### 7.5 Zero-Data-Loss Upgrade (Recipe A DuckDNS → Custom Ops Domain)
+1. Point `app.<newdomain>` and `api.<newdomain>` `A` records to your VPS IP (DNS-only).
+2. Update the 7 domain/URL entries in `deploy/prod/.env.prod`.
+3. Re-run preflight and rebuild `web` + restart `api` & `caddy`:
+   ```bash
+   ./deploy/prod/scripts/preflight-check.sh deploy/prod/.env.prod
+   docker compose -f deploy/prod/docker-compose.prod.yml --env-file deploy/prod/.env.prod up -d --build web api caddy
+   ```
+   Docker volumes (`postgres_data`, `redis_data`) remain intact and Caddy issues new HTTPS certificates automatically.

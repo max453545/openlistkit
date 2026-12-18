@@ -71,6 +71,11 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      PROSPEO_API_KEY: ${PROSPEO_API_KEY:-}
+      PDL_API_KEY: ${PDL_API_KEY:-}
       API_BASE_URL: ${API_BASE_URL:-http://localhost:8000}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       MAILPIT_API_URL: http://mailpit:8025
@@ -141,6 +146,8 @@ services:
     build:
       context: ./apps/web
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     container_name: openlistkit-web
     profiles: ["app"]
     restart: unless-stopped

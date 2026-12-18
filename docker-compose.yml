@@ -107,6 +107,7 @@ services:
       SMTP_PROBE_FROM: ${SMTP_PROBE_FROM:-verify@openlistkit.local}
       SMTP_DEFAULT_HOST: mailpit
       SMTP_DEFAULT_PORT: "1025"
+      MAILPIT_API_URL: http://mailpit:8025
     depends_on:
       postgres:
         condition: service_healthy

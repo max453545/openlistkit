@@ -382,6 +382,7 @@ async def tick_campaign(
     suppressed_count = 0
     skipped_ratelimit = 0
     completed_count = 0
+    pending_stream_pushes: list[tuple[SendJob, str]] = []
 
     for enr in due_enrollments:
         step = step_by_order.get(enr.current_step_order)
@@ -508,7 +509,7 @@ async def tick_campaign(
         db.add(send_job)
         await db.flush()
 
-        await push_send_job(redis, send_job, unsubscribe_url=unsub_url)
+        pending_stream_pushes.append((send_job, unsub_url))
         mb_dispatched_in_tick[mailbox.id] = mb_dispatched_in_tick.get(mailbox.id, 0) + 1
         dispatched += 1
 
@@ -525,6 +526,8 @@ async def tick_campaign(
             completed_count += 1
 
     await db.commit()
+    for send_job, unsub_url in pending_stream_pushes:
+        await push_send_job(redis, send_job, unsubscribe_url=unsub_url)
 
     # Check if campaign has completed all enrollments
     remaining_active = int(

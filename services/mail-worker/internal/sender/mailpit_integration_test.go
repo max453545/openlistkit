@@ -32,7 +32,10 @@ func TestMailpitSMTPDeliveryAndHTTPReadback(t *testing.T) {
 
 	wsID := "550e8400-e29b-41d4-a716-446655440000"
 	mbID := "550e8400-e29b-41d4-a716-446655440077"
-	encCreds, _ := vault.EncryptCredentials(wsID, crypto.MailboxCredentials{})
+	encCreds, _ := vault.EncryptCredentials(wsID, crypto.MailboxCredentials{
+		Username: "go-worker-test@openlistkit.local",
+		Password: "non-empty-mailpit-password",
+	})
 
 	st := newMemSenderStore()
 	st.mailboxes[mbID] = store.Mailbox{

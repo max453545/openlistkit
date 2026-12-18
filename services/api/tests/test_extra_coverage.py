@@ -1,5 +1,9 @@
+from pathlib import Path
+
+import pytest
 from httpx import AsyncClient
 
+from app.core import config as config_module
 from tests.conftest import register_workspace
 
 
@@ -107,3 +111,56 @@ async def test_additional_coverage_workspaces_lists_approvals_and_mcp_reads(clie
     bad_unsub = await client.get("/api/v1/unsubscribe/invalid.token")
     assert bad_unsub.status_code == 400
     assert bad_unsub.json()["error"]["code"] in ("invalid_signature", "invalid_token")
+
+    # Invalid email returns 422 validation_error (not 500 ValueError JSON serialization error)
+    bad_email_resp = await client.post(
+        "/api/v1/verify/email",
+        headers=ws["headers"],
+        json={"email": "not-a-valid-email"},
+    )
+    assert bad_email_resp.status_code == 422
+    assert bad_email_resp.json()["error"]["code"] == "validation_error"
+
+    # Mailpit mailbox with non-empty password passes /test without SMTP AUTH 502 error
+    mp_mb = await client.post(
+        "/api/v1/mailboxes",
+        headers=ws["headers"],
+        json={
+            "email": "mailpit-with-pass@openlistkit.local",
+            "provider": "mailpit",
+            "smtp_host": "localhost",
+            "smtp_port": 1025,
+            "smtp_use_tls": False,
+            "username": "mailpit-with-pass@openlistkit.local",
+            "password": "non-empty-dev-password",
+        },
+    )
+    assert mp_mb.status_code == 201
+    mp_test = await client.post(f"/api/v1/mailboxes/{mp_mb.json()['id']}/test", headers=ws["headers"])
+    assert mp_test.status_code == 200
+    assert mp_test.json()["smtp_ok"] is True
+
+
+def test_find_env_file_handles_shallow_container_depth(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    shallow_file = "/app/app/core/config.py"
+    assert len(Path(shallow_file).resolve().parents) == 4
+
+    empty_cwd = tmp_path / "cwd"
+    empty_cwd.mkdir()
+    monkeypatch.chdir(empty_cwd)
+    monkeypatch.setattr(config_module, "__file__", shallow_file)
+
+    assert config_module._find_env_file() is None
+
+    project_root = tmp_path / "repo"
+    nested_file = project_root / "services" / "api" / "app" / "core" / "config.py"
+    nested_file.parent.mkdir(parents=True)
+    env_file = project_root / ".env"
+    env_file.write_text("JWT_SECRET=test\n", encoding="utf-8")
+    monkeypatch.setattr(config_module, "__file__", str(nested_file))
+
+    assert config_module._find_env_file() == str(env_file.resolve())
+

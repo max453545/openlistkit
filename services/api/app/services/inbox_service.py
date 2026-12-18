@@ -225,6 +225,10 @@ async def process_inbound_event(db: AsyncSession, data: dict[str, str]) -> dict[
                 )
             )
     else:
+        if thread.contact_id is None and contact_id is not None:
+            thread.contact_id = contact_id
+        if thread.campaign_id is None and campaign_id is not None:
+            thread.campaign_id = campaign_id
         thread.sentiment = sentiment
         thread.is_unread = True
         thread.last_message_at = now
@@ -496,11 +500,9 @@ async def reply_to_thread(
 
     thread.last_message_at = now
     thread.is_unread = False
-    await db.flush()
-
-    await push_send_job(redis, send_job, unsubscribe_url="")
     await db.commit()
     await db.refresh(out_msg)
+    await push_send_job(redis, send_job, unsubscribe_url="")
 
     return {
         "send_job_id": str(send_job.id),

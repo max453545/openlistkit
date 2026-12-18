@@ -323,3 +323,92 @@ func TestSenderEnforcementRFC8058AndXOAUTH2(t *testing.T) {
 		t.Fatalf("Message-ID = %q", got)
 	}
 }
+
+func TestSkipsAuthWhenServerOmitsAuthExtension(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	var authAttempted bool
+	var mu sync.Mutex
+	var delivered int
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer func() { _ = conn.Close() }()
+				_, _ = io.WriteString(conn, "220 noauth.smtp.local ESMTP\r\n")
+				r := bufio.NewReader(conn)
+				for {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					trimmed := strings.TrimRight(line, "\r\n")
+					upper := strings.ToUpper(trimmed)
+					switch {
+					case strings.HasPrefix(upper, "EHLO"), strings.HasPrefix(upper, "HELO"):
+						_, _ = io.WriteString(conn, "250-noauth.smtp.local\r\n250 PIPELINING\r\n")
+					case strings.HasPrefix(upper, "AUTH"):
+						mu.Lock()
+						authAttempted = true
+						mu.Unlock()
+						_, _ = io.WriteString(conn, "502 5.5.1 Command not implemented\r\n")
+					case strings.HasPrefix(upper, "MAIL FROM:"), strings.HasPrefix(upper, "RCPT TO:"):
+						_, _ = io.WriteString(conn, "250 2.1.0 Ok\r\n")
+					case upper == "DATA":
+						_, _ = io.WriteString(conn, "354 End data\r\n")
+						for {
+							dl, derr := r.ReadString('\n')
+							if derr != nil || dl == ".\r\n" || dl == ".\n" {
+								break
+							}
+						}
+						mu.Lock()
+						delivered++
+						mu.Unlock()
+						_, _ = io.WriteString(conn, "250 2.0.0 Ok\r\n")
+					case upper == "QUIT":
+						_, _ = io.WriteString(conn, "221 Bye\r\n")
+						return
+					default:
+						_, _ = io.WriteString(conn, "500 Unknown\r\n")
+					}
+				}
+			}(c)
+		}
+	}()
+
+	port := ln.Addr().(*net.TCPAddr).Port
+	tr := &NetSMTPTransport{HeloDomain: "local.test", Timeout: 3 * time.Second}
+	err = tr.Send(
+		context.Background(),
+		store.Mailbox{
+			Email:      "warm@acme.com",
+			Provider:   "smtp",
+			SMTPHost:   "127.0.0.1",
+			SMTPPort:   port,
+			SMTPUseTLS: false,
+		},
+		crypto.MailboxCredentials{Username: "warm@acme.com", Password: "secret-password"},
+		SMTPMessage{
+			FromEmail: "warm@acme.com",
+			ToEmail:   "peer@acme.com",
+			RawMIME:   []byte("Subject: Test\r\n\r\nBody\r\n"),
+		},
+	)
+	if err != nil {
+		t.Fatalf("expected send without AUTH to succeed, got: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if authAttempted || delivered != 1 {
+		t.Fatalf("authAttempted=%v delivered=%d", authAttempted, delivered)
+	}
+}
+

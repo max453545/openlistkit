@@ -110,9 +110,13 @@ func (t *NetSMTPTransport) Send(
 		}
 	}
 
-	if auth := selectSMTPAuth(mailbox, creds); auth != nil {
-		if err := client.Auth(auth); err != nil {
-			return fmt.Errorf("smtp AUTH: %w", err)
+	if !strings.EqualFold(mailbox.Provider, "mailpit") {
+		if hasAuth, _ := client.Extension("AUTH"); hasAuth {
+			if auth := selectSMTPAuth(mailbox, creds); auth != nil {
+				if err := client.Auth(auth); err != nil {
+					return fmt.Errorf("smtp AUTH: %w", err)
+				}
+			}
 		}
 	}
 
@@ -145,6 +149,9 @@ func (t *NetSMTPTransport) Send(
 }
 
 func selectSMTPAuth(mailbox store.Mailbox, creds crypto.MailboxCredentials) smtp.Auth {
+	if strings.EqualFold(mailbox.Provider, "mailpit") {
+		return nil
+	}
 	username := strings.TrimSpace(creds.Username)
 	if username == "" {
 		username = strings.TrimSpace(mailbox.Email)

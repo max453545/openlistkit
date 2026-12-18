@@ -193,10 +193,8 @@ async def trigger_warmup(
         details={"to_email": target_email, "warmup_tag": warmup_tag, "send_job_id": str(send_job.id)},
     )
     db.add(wlog)
-    await db.flush()
-
-    await push_send_job(redis, send_job, unsubscribe_url="")
     await db.commit()
+    await push_send_job(redis, send_job, unsubscribe_url="")
 
     return {
         "send_job_id": str(send_job.id),

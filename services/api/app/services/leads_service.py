@@ -425,17 +425,12 @@ async def create_lead_order(
     db.add(job)
     await db.flush()
 
+    verify_targets: list[tuple[uuid.UUID, str]] = []
     if auto_verify:
         for c in contacts:
             if c.email:
                 c.verification_status = "pending"
-                await push_verify_job(
-                    redis,
-                    job_id=job.id,
-                    workspace_id=workspace_id,
-                    contact_id=c.id,
-                    email=c.email,
-                )
+                verify_targets.append((c.id, c.email))
 
     await record_audit_log(
         db,
@@ -449,6 +444,15 @@ async def create_lead_order(
     )
     await db.commit()
     await db.refresh(lead_list)
+
+    for cid, em in verify_targets:
+        await push_verify_job(
+            redis,
+            job_id=job.id,
+            workspace_id=workspace_id,
+            contact_id=cid,
+            email=em,
+        )
 
     return {
         "job_id": job.id,
@@ -600,17 +604,12 @@ async def discover_domain_leads(
     db.add(job)
     await db.flush()
 
+    verify_targets: list[tuple[uuid.UUID, str]] = []
     if auto_verify:
         for c in discovered_contacts:
             if c.email:
                 c.verification_status = "pending"
-                await push_verify_job(
-                    redis,
-                    job_id=job.id,
-                    workspace_id=workspace_id,
-                    contact_id=c.id,
-                    email=c.email,
-                )
+                verify_targets.append((c.id, c.email))
 
     await record_audit_log(
         db,
@@ -626,6 +625,15 @@ async def discover_domain_leads(
     await db.refresh(company)
     for c in discovered_contacts:
         await db.refresh(c)
+
+    for cid, em in verify_targets:
+        await push_verify_job(
+            redis,
+            job_id=job.id,
+            workspace_id=workspace_id,
+            contact_id=cid,
+            email=em,
+        )
 
     return {
         "job_id": job.id,
@@ -729,17 +737,12 @@ async def import_csv_leads(
     db.add(job)
     await db.flush()
 
+    verify_targets: list[tuple[uuid.UUID, str]] = []
     if auto_verify:
         for c in imported_contacts:
             if c.email:
                 c.verification_status = "pending"
-                await push_verify_job(
-                    redis,
-                    job_id=job.id,
-                    workspace_id=workspace_id,
-                    contact_id=c.id,
-                    email=c.email,
-                )
+                verify_targets.append((c.id, c.email))
 
     await record_audit_log(
         db,
@@ -753,6 +756,15 @@ async def import_csv_leads(
     )
     await db.commit()
     await db.refresh(lead_list)
+
+    for cid, em in verify_targets:
+        await push_verify_job(
+            redis,
+            job_id=job.id,
+            workspace_id=workspace_id,
+            contact_id=cid,
+            email=em,
+        )
 
     return {
         "job_id": job.id,
@@ -875,6 +887,7 @@ async def enqueue_verify_single(
     if resolved_contact is not None:
         resolved_contact.verification_status = "pending"
 
+    await db.commit()
     await push_verify_job(
         redis,
         job_id=job.id,
@@ -884,7 +897,6 @@ async def enqueue_verify_single(
         allow_external_plugin=allow_external_plugin,
         attempt=1,
     )
-    await db.commit()
 
     return {"job_id": job.id, "email": clean_email, "status": "queued"}
 
@@ -961,6 +973,7 @@ async def enqueue_verify_bulk(
         metadata={"bulk": True, "total_items": total},
     )
 
+    await db.commit()
     for em, cid in targets.items():
         await push_verify_job(
             redis,
@@ -971,7 +984,6 @@ async def enqueue_verify_bulk(
             allow_external_plugin=allow_external_plugin,
             attempt=1,
         )
-    await db.commit()
 
     return {"job_id": job.id, "total_items": total, "status": "queued"}
 

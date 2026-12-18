@@ -141,12 +141,14 @@ def _sync_test_smtp(
     use_tls: bool,
     username: str,
     password: str,
+    provider: str = "smtp",
 ) -> tuple[bool, str]:
+    skip_auth = provider.strip().lower() == "mailpit"
     try:
         if port == 465 and use_tls:
             with smtplib.SMTP_SSL(host=host, port=port, timeout=5) as server:
                 server.ehlo()
-                if username and password:
+                if not skip_auth and username and password and server.has_extn("auth"):
                     server.login(username, password)
                 server.noop()
         else:
@@ -155,7 +157,7 @@ def _sync_test_smtp(
                 if use_tls and server.has_extn("starttls"):
                     server.starttls()
                     server.ehlo()
-                if username and password:
+                if not skip_auth and username and password and server.has_extn("auth"):
                     server.login(username, password)
                 server.noop()
         return True, "SMTP handshake succeeded"
@@ -201,6 +203,7 @@ async def test_mailbox_connection(db: AsyncSession, mailbox: Mailbox) -> dict[st
         mailbox.smtp_use_tls,
         username,
         password,
+        mailbox.provider,
     )
 
     imap_ok: bool | None = None

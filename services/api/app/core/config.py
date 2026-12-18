@@ -5,11 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def _find_env_file() -> str | None:
-    candidates = [
-        Path(".env"),
-        Path(__file__).resolve().parents[3] / ".env",
-        Path(__file__).resolve().parents[4] / ".env",
-    ]
+    resolved = Path(__file__).resolve()
+    candidates = [Path(".env")]
+    for parent in list(resolved.parents)[:5]:
+        candidates.append(parent / ".env")
     for path in candidates:
         if path.is_file():
             return str(path)

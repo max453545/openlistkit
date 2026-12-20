@@ -35,6 +35,23 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 - [x] **M9:** Hardened Caddy auto-HTTPS Compose stack (`deploy/prod/`), `preflight-check.sh`, `backup-postgres.sh`, `restore-postgres.sh`, Prometheus + Grafana (`openlistkit-overview.json`).
 - [x] **M10:** GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/test_browser_flows.py`), env-gated live-provider smoke tests (`tests/smoke/test_live_providers.py`).
 
+### Phase 3 — Omnichannel & Creator Outreach Roadmap (`M11`–`M13`) — **Planned**
+
+| Milestone | Focus Area | Status | Planned Deliverables |
+| :--- | :--- | :--- | :--- |
+| **M11** | Official Instagram Messaging & Hybrid Warm-Queue | **Planned** | Official Meta Instagram Messaging API webhook (`POST /webhooks/instagram`), `ig.me/m/<handle>?ref=lead_<id>` attribution + `stop_on_reply`, 24h / 7-day window countdowns, AI DM auto-responder with human escalation, Comment-to-DM Private Replies API (`750/hr/account`), and Human-in-the-Loop IG Warm Task Queue inside sequences |
+| **M12** | WhatsApp Business Cloud API & Omnichannel Inbox | **Planned** | Direct Meta WhatsApp Business Cloud API (0% BSP markup), approved template management, 24h customer service window tracking, 72h Click-to-WhatsApp ad reply tracking, and unified Email + Instagram DM + WhatsApp Master Inbox |
+| **M13** | Creator & Local SMB Discovery + Affiliate Tracking | **Planned** | Extended creator CSV schema (IG handle, follower tier, niche, engagement notes, bio email, affiliate code/status), `ig.me?ref=` and referral attribution analytics, and multi-seat real-human social task assignment with per-seat daily caps |
+
+#### Planned Phase 3 Checklist (`M11`–`M13`)
+- [ ] **M11:** Add `POST /webhooks/instagram` to ingest `ig.me/m/<handle>?ref=lead_<id>` clicks, inbound DMs, Story replies, and Click-to-Direct ad chats into Master Inbox with automatic lead attribution and `stop_on_reply` on linked email sequences.
+- [ ] **M11:** Track official Meta messaging windows (**24h** for organic DMs / `ig.me` / comments, **7 days** for Click-to-Direct ad threads) and run AI DM qualification/onboarding with mandatory human escalation.
+- [ ] **M11:** Add native **Comment-to-DM** keyword triggers (`PARTNER`, `KIT`) using Meta's official Private Replies API (up to **750/hr/account**).
+- [ ] **M11:** Build a **Human-in-the-Loop IG Warm Task Queue** inside sequences (`Auto Email` → `Queued IG Story/Reel Warm Touch` → `18–24h gap` → `Queued AI-Drafted IG DM` capped at `15–20/day` per real team seat → `Auto Email Follow-up`).
+- [ ] **M12:** Integrate direct Meta WhatsApp Business Cloud API (0% BSP markup; India Oct 2026 rates: ₹0.8631/marketing msg, ₹0.115/utility or service msg, first 1,000 service replies/mo free, 72h Click-to-WhatsApp replies free) with approved templates and 24h service window tracking.
+- [ ] **M12:** Unify Email, Instagram DM, and WhatsApp threads inside Master Inbox with channel badges and window countdowns.
+- [ ] **M13:** Extend creator CSV import/schema (Instagram handle, follower tier, niche, engagement notes, bio email, affiliate code/status), `ig.me?ref=` and referral attribution analytics, and multi-seat real-human task routing with per-seat daily caps.
+
 #### Remaining — Operator Setup Required to Run Live Campaigns
 - [ ] Provision a 24/7 VPS (4 GB+ RAM, Ubuntu 24.04, Docker — or **Oracle Cloud Always Free** ARM VM) and point DNS `A` records for `app.<domain>` and `api.<domain>`. *(Or start on **InstaBox Free** for quick \$0 sandbox testing first.)*
 - [ ] Buy 2–3 **secondary lookalike sending domains** and create 2–3 Google Workspace, Microsoft 365, Purelymail, or Zoho Mail Lite mailboxes per domain.
@@ -77,26 +94,39 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 | **Warmup & Guardrails** | Built-in **peer warmup ring, IMAP spam rescue & bounce circuit breaker** | **$0** (replaces paid warmup subscriptions). |
 
 ### What NOT to Use for Real Cold Outreach
-- **Free `@gmail.com` / `@outlook.com`:** Low limits, low B2B trust, rapid suspension on unsolicited outreach *(use only for self-tests)*.
+- **Free `@gmail.com` / `@outlook.com`:** Low limits, low B2B trust, rapid suspension on unsolicited outreach *(for **Recipe-A creator pilot validation only**, 1–2 aged `@gmail.com` App Passwords capped at 15–20/day may be used before upgrading to secondary domains in Recipe B)*.
 - **Free Brevo / SendGrid / Mailgun / Resend accounts:** Transactional relays strictly ban cold email and suspend accounts automatically.
 - **Zoho Mail Forever Free tier:** Disables **SMTP & IMAP**, which OpenListKit requires to send and ingest replies.
 - **Free `duckdns.org` / dynamic-DNS domains as sender addresses:** Heavily penalized by spam filters.
 
 ### Two Recommended Recipes
 
-- **Recipe A — 100% Free (`$0`) Sandbox & End-to-End Validation:**
+- **Recipe A — 100% Free (`₹0 / $0`) Creator Pilot & End-to-End Validation:**
   - **Host:** Local PC (`docker compose --profile app up -d`) **or** InstaBox Free **or** Oracle Cloud Always Free + DuckDNS (`myolk-app.duckdns.org` / `myolk-api.duckdns.org`).
-  - **LLM:** Free Groq / Gemini / OpenRouter `:free` / Ollama.
+  - **LLM:** Free Groq (`llama-3.3-70b-versatile`, `EMBEDDING_MODEL=` blank) / Gemini / OpenRouter `:free` / Ollama.
   - **Leads & Verification:** CSV import + `$0` discovery + DNS/MX verification.
-  - **Mailboxes (test only):** Mailpit sandbox (`:8025`) or 1 spare Gmail App Password sending **only to your own second test address**.
+  - **Mailboxes (pilot/test only):** Mailpit sandbox (`:8025`) or 1–2 aged `@gmail.com` App Passwords strictly capped at **15–20 emails/day** each (validating Batch 1 = 50 creators → 200–250 micro-creators total before purchasing domains).
 
 - **Recipe B — Ultra-Lean Real Cold Campaigns (Lowest Cost for Real Replies):**
   - **VPS + DNS + LLM + Warmup + Monitoring:** **$0** via Oracle Cloud Always Free + Cloudflare Free + Groq/Ollama + OpenListKit built-in tools *(or a ~$4–$6/mo Hetzner/DigitalOcean VPS if Oracle capacity is unavailable or you want an easier firewall)*.
-  - **1–2 Secondary `.com` Domains:** ~\$10/yr (~₹850–₹950/yr) each via Cloudflare Registrar or Porkbun.
+  - **1–2 Secondary `.com` Domains:** ~$11.17/yr (~₹950–₹1,000/yr) each via Cloudflare Registrar or Porkbun.
   - **Cheapest Working SMTP+IMAP Mailboxes:**
-    - **Purelymail:** ~\$10/yr total across multiple custom domains/inboxes (full SMTP + IMAP).
-    - **Zoho Mail Lite (India):** ~₹60–₹80/mailbox/mo (includes SMTP + IMAP on `.in` hosts).
-    - **Google Workspace / Microsoft 365:** Higher monthly cost, strongest primary-inbox placement as you scale.
+    - **Purelymail:** ~$10/yr total across multiple custom domains/inboxes (full SMTP + IMAP).
+    - **Zoho Mail Lite (India):** ~₹59 + GST/mailbox/mo (includes SMTP + IMAP on `.in` hosts).
+    - **Microsoft 365 Basic (India):** ~₹170 + GST/mailbox/mo.
+    - **Google Workspace Starter (India):** ~₹270 + GST/mailbox/mo (strongest primary-inbox placement as you scale).
+
+### Real-World Cost Breakdown (INR & USD) & Market Comparison (Dec 2026)
+
+| Tier / Setup | Infrastructure & Scale | Estimated Cost (INR) | Estimated Cost (USD) | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Recipe A Pilot** | InstaBox Free or Oracle Cloud Always Free + DuckDNS + Groq free LLM + 1–2 aged `@gmail.com` App Passwords (`15–20/day` each) | **₹0** | **$0** | Pilot validation (Batch 1 = 50 creators → 200–250 micro-creators total). Upgrade to Recipe B before scaling. |
+| **Recipe B Lean Production** | 1–2 Cloudflare/Porkbun `.com` domains + 3–6 inboxes (~`75–150 emails/day`) | **~₹3,460–₹7,860** upfront | **~$40–$92** upfront | `.com` @ $11.17/yr (~₹950–₹1,000/yr) + Zoho Mail Lite (₹59+GST/mo), M365 Basic (₹170+GST/mo), Google Starter (₹270+GST/mo), or Purelymail (~$10/yr). |
+| **500 Emails/Day Scale** | 8 secondary domains + 20–21 inboxes @ `25/day` (self-hosted on free/lean VPS) | **~₹2,700–₹7,000/mo** | **~$32–$82/mo** | Full ownership of domains, inboxes, lead DB, and warmup ring. |
+| **Commercial ListKit (Reference)** | 1 Bundle (`1,000/day`, 10k credits, 20 domains, 40 Google inboxes) | **~₹51,000/mo** | **$597/mo** | Managed SaaS; leased sending domains are deleted if canceled. |
+| **Optional Instagram Paid Booster (India)** | Click-to-Instagram-Direct ads targeting creator interests | **~₹20–₹60 / chat** (`₹1,500–₹3,000` test) | **~$0.25–$0.70 / chat** (`$18–$36` test) | Unlocks Meta's **7-day official promotional messaging window** (Sept 28, 2026 policy update). |
+
+> **India WhatsApp Cloud API Benchmark (Oct 2026, direct Meta, 0% BSP markup):** ₹0.8631/marketing message, ₹0.115/utility or service message (first 1,000 service replies/mo free; 72h Click-to-WhatsApp replies free).
 
 ---
 
@@ -388,3 +418,79 @@ Restore anytime with `./deploy/prod/scripts/restore-postgres.sh backups/postgres
    docker compose -f deploy/prod/docker-compose.prod.yml --env-file deploy/prod/.env.prod up -d --build web api caddy
    ```
    Docker volumes (`postgres_data`, `redis_data`) remain intact and Caddy issues new HTTPS certificates automatically.
+
+---
+
+## 6. Finalized Creator Outreach Launch Playbook (Recipe A Pilot → Recipe B Scale)
+
+### Campaign Goal & Target Audience
+- **Product:** Communication skills course (commission-based creator partnerships).
+- **Target:** **200–250 Indian micro-creators (`5k–50k` followers)** with bio emails and/or active Instagram presence.
+- **Validation Strategy:** Start with **Batch 1 = 50 verified creators** to validate reply rates, bounce rate (`< 2%`), and offer angle before sending to the remaining 150–200 creators or spending on domains.
+
+### Finalized Recipe-A Execution Steps (Do Now, `₹0 / $0`)
+1. **Boot OpenListKit:**
+   - **Quick test host:** InstaBox Free (pass `NEXT_PUBLIC_API_URL`, `API_BASE_URL`, `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS`, Groq `llama-3.3-70b-versatile`, and leave `EMBEDDING_MODEL=` empty — see **Section 3**).
+   - **Uninterrupted 24/7 host:** Oracle Cloud Always Free ARM VM + DuckDNS + Caddy HTTPS (see **Step 1.1 Option B** & **Step 1.2 Option 2**).
+2. **Create Workspace & Connect Pilot Mailboxes:**
+   - Sign up at `/signup` and connect **1–2 aged `@gmail.com` accounts** via App Passwords in `/mailboxes` (`Daily Limit = 15–20` per inbox).
+   - Click **Test Connection** and confirm `SMTP: OK` and `IMAP: OK`.
+3. **Import & Verify Batch 1 (50 Creators):**
+   - Import your Batch 1 CSV in `/leads` (bio email, Instagram handle, niche/topic notes, follower tier).
+   - Run verification in `/enrichment` and enroll **`valid` contacts only**.
+4. **Build the Creator Partnership Sequence (`/campaigns`):**
+   - Set **Timezone:** `Asia/Kolkata`, **Send Window:** business hours (e.g., `09:30–18:00`).
+   - Toggle **`Track Opens = OFF`**, **`Stop on Reply = ON`**, **`Include RFC 8058 Unsubscribe = ON`**.
+   - Write **2–3 short plain-text steps** offering commission per course sale, and include a 1-tap Instagram deep link CTA:
+     `https://ig.me/m/<your_handle>?ref=lead_<contact_id>`
+5. **Launch, Triage & Expand:**
+   - Launch Batch 1, triage replies daily in `/inbox`, and expand to the remaining **150–200 creators** once bounce rate stays `< 2%` and replies validate your pitch.
+
+### Upgrade Trigger to Recipe B (Once Replies & Initial Sales Confirm Demand)
+1. Back up PostgreSQL from InstaBox (`./deploy/prod/scripts/backup-postgres.sh`) and restore onto a **24/7 host** (Oracle Cloud Always Free or `$4–$6/mo` VPS) with `./deploy/prod/scripts/restore-postgres.sh <archive.sql.gz>`.
+2. Buy **1–2 secondary `.com` domains** (`~$11.17/yr` each on Cloudflare/Porkbun) and add **3–6 mailboxes** (Zoho Mail Lite India `₹59+GST/mo`, Microsoft 365 Basic `₹170+GST/mo`, Google Workspace Starter `₹270+GST/mo`, or Purelymail `~$10/yr`).
+3. Verify green SPF/DKIM/DMARC/MX in `/domains`, warm up **14–21 days**, and transition outbound volume off aged Gmail accounts onto your owned domains.
+
+---
+
+## 7. Instagram Outreach Playbook, Compliant Workarounds, AI Automation Split & Meta Muse Integration
+
+### 7.1 Verified Late-2026 Instagram DM Limits & Anti-Ban Rules
+
+| Channel / Method | Who Initiates | Where Message Lands | Effective Ceiling | Ban Risk |
+| :--- | :--- | :--- | :--- | :--- |
+| **Manual cold DM to non-follower** | You | **Message Requests** (text-only, buried) | `~5/day` (new), `~15–20/day` (active), `~25–30/day` (mature 90+ days) | High if templated |
+| **Meta Creator Marketing Hub** *(Free in India)* | You (verified brand) | **Partnership messages** at top of Primary tab | Official multi-creator project sends | **Zero (Official)** |
+| **Email → `ig.me` Inverted-DM Bridge** | Creator taps link | **Primary Inbox** (opens 24h API window) | **Up to 300 API calls/sec** | **Zero (Official)** |
+| **Comment-to-DM (Private Replies API)** | Creator comments keyword | **Primary / General Inbox** | **750 Private Replies / hr / account** | **Zero (Official)** |
+| **Click-to-Instagram-Direct Ads** | Creator taps Send Message | **Primary Inbox + 7-day official promo window** *(Sept 28, 2026)* | Scales with ad budget | **Zero (Official)** |
+
+> **Anti-ban rule:** Never use burner account farms (`>5` accounts, shared IP/device, or linked via Accounts Center) or unofficial password/browser bots. Meta links accounts by device, IP, and message similarity—a spam ban on one outreach account routinely cascades to disable linked brand and ad accounts.
+
+### 7.2 Six Compliant Workarounds to Break Past 15–20 DMs/Day
+1. **Meta Creator Marketing Hub (`₹0 / $0`, live in India):** Verify a free **Meta Business Portfolio** + link an Instagram Professional account to a Facebook Page to send official **Partnership messages** directly to the top of eligible creators' Primary inbox (**18+, public Professional account, `1,000+` followers**; supports multi-creator project sends).
+2. **OpenListKit Email → `ig.me/m/<handle>?ref=lead_<id>` Inverted-DM Bridge (`₹0 / $0`):** Let OpenListKit email carry outbound volume and invite creators to tap `ig.me/m/<your_handle>?ref=lead_<id>` and message `PARTNER`. Creator initiation bypasses Message Requests, opens an official **24-hour Messaging API window**, and passes `?ref=` to your webhook. *(Meta's `ig.me` supports `?ref=` only—no pre-filled text parameter.)*
+3. **2-Touch Warm Story Reply / Reel Comment Quality Multiplier (`₹0 / $0`):** Day 1 Story view + specific Reel comment → **18–24h gap** → Day 2 Story reply or short personalized DM. **20 warmed DMs/day at `20–30%` reply rate** matches the reply output of **150–200 cold copy-paste DMs/day** from one safe account.
+4. **Inbound Creator Magnet Reels + Comment-to-DM (`PARTNER`, `₹0` organic):** Post Reels calling out Indian micro-creators to comment `PARTNER` for the commission kit, triggering official Private Replies (up to **750/hr/account**; usable immediately via ManyChat free tier up to 1,000 contacts, or natively in **`M11`**).
+5. **Micro-Budget Click-to-Instagram-Direct Ads (India):** Real costs average **~₹20–₹60 (`$0.25–$0.70`) per started chat** (a `₹1,500–₹3,000` / `$18–$36` test brings dozens of opted-in creator chats). Since **Sept 28, 2026**, Click-to-Direct ad threads open a **7-day official promotional messaging window** for automated follow-ups.
+6. **Real-Human Horizontal Scaling + 2-Tier Creator-Recruits-Creator Loop:** Scale DMs safely using **real team members** on their own aged personal accounts and devices (`15–20 DMs/day` each on non-overlapping slices). Once initial creators earn payouts, offer a **5% sub-affiliate override** for referring peer creators (mutual-follower DMs land in Primary). Complement with Indian creator platforms (**Qolab**, **Cosmofeed**, **TagMango**).
+
+### 7.3 AI Automation Matrix (What AI Can Automate Safely)
+
+| Workflow Step | AI Automation Level | Uses Official API? | Execution Model |
+| :--- | :--- | :--- | :--- |
+| **OpenListKit cold email + unique `ig.me?ref=` link** | **100% Automated** | Yes (SMTP + `ig.me`) | Live today in OpenListKit |
+| **Webhook attribution + auto-pause email sequence** | **100% Automated** | Yes (IG Messaging API) | Planned in **`M11`** |
+| **AI DM qualification/onboarding (24h / 7-day windows)** | **100% Automated** | Yes (IG Messaging API, human escalation) | Planned in **`M11`** *(or ManyChat Free today)* |
+| **Comment-to-DM on own Reels (`PARTNER`)** | **100% Automated** | Yes (Private Replies API, `750/hr`) | Planned in **`M11`** *(or ManyChat Free today)* |
+| **Warm Story view / Reel comment / cold DM** | **90% AI + 10% Human Tap** | No official API (botting = ban) | AI triggers on email non-reply, enforces `18–24h` gap & `15–20/day` per-seat cap, drafts unique copy, and triages replies; human taps & sends in real IG app (**~8–10 min/day for 20 creators**) |
+| **Meta Creator Marketing Hub partnership briefs** | **AI Drafting Only** | No brand-send API | AI drafts project brief; send manually in Meta Business Suite (~5 min) |
+
+### 7.4 Meta Muse (`muse.ai`) Integration via OpenListKit `/mcp`
+- **Availability:** Launched in India **Dec 16, 2026** (iOS, Web, WhatsApp; Free tier + Power plan `₹1,799/mo`).
+- **Zero-Code Connection:** Meta Muse connects natively to Instagram Messages/Messenger via **Meta Accounts Centre** **and** supports custom MCP connectors—so it can attach directly to OpenListKit's existing Streamable HTTP endpoint **`https://<API_DOMAIN>/mcp`** using an `olk_live_...` API key (zero additional backend code required).
+- **Recommended Guardrails:**
+  - Keep **"Ask before sending" ON** for outbound Instagram replies.
+  - Use Muse for **IG reply triage**, drafting responses informed by OpenListKit lead/campaign context, and syncing partner status updates.
+  - Do **not** use Muse for bulk cold DM blasting or instant 5-second comment-trigger loops (use official Private Replies / `M11` for those).
+

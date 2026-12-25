@@ -14,6 +14,8 @@ import type {
   LeadList,
   LedgerResponse,
   Mailbox,
+  MailboxBulkImportResponse,
+  MailboxHealthSummary,
   ManagedDomain,
   SuppressionEntry,
   User,
@@ -605,10 +607,45 @@ export const api = {
     username?: string;
     password?: string;
     daily_limit?: number;
+    warmup_enabled?: boolean;
+    tenant_key?: string;
+    tenant_daily_limit?: number;
   }) =>
     apiRequest<Mailbox>("/api/v1/mailboxes", {
       method: "POST",
       body: data,
+    }),
+
+  bulkImportMailboxes: (data: {
+    preset: "outengine_m365" | "zoho_india" | "gmail" | "custom";
+    csv_text?: string;
+    default_daily_limit?: number;
+    default_warmup_enabled?: boolean;
+    default_tenant_key?: string;
+    default_tenant_daily_limit?: number;
+    skip_existing?: boolean;
+    update_existing?: boolean;
+  }) =>
+    apiRequest<MailboxBulkImportResponse>("/api/v1/mailboxes/bulk-import", {
+      method: "POST",
+      body: data,
+    }),
+
+  getMailboxHealth: async (): Promise<MailboxHealthSummary[]> => {
+    const res = await apiRequest<unknown>("/api/v1/mailboxes/health");
+    return unwrapList<MailboxHealthSummary>(res, ["mailboxes"]);
+  },
+
+  recomputeMailboxHealth: async (): Promise<MailboxHealthSummary[]> => {
+    const res = await apiRequest<unknown>("/api/v1/mailboxes/health/recompute", {
+      method: "POST",
+    });
+    return unwrapList<MailboxHealthSummary>(res, ["mailboxes"]);
+  },
+
+  resumeMailbox: (mailboxId: string) =>
+    apiRequest<Mailbox>(`/api/v1/mailboxes/${mailboxId}/resume`, {
+      method: "POST",
     }),
 
   updateMailbox: (
@@ -618,6 +655,8 @@ export const api = {
       daily_limit: number;
       status: string;
       warmup_enabled: boolean;
+      tenant_key: string | null;
+      tenant_daily_limit: number | null;
       smtp_host: string;
       smtp_port: number;
       smtp_use_tls: boolean;

@@ -10,7 +10,10 @@ from app.models.base import Base, CreatedAtMixin, TimestampMixin, utcnow
 
 class Mailbox(Base, TimestampMixin):
     __tablename__ = "mailboxes"
-    __table_args__ = (UniqueConstraint("workspace_id", "email", name="uq_mailboxes_ws_email"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "email", name="uq_mailboxes_ws_email"),
+        Index("ix_mailboxes_ws_tenant", "workspace_id", "tenant_key"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("uuid_generate_v4()")
@@ -29,6 +32,8 @@ class Mailbox(Base, TimestampMixin):
     imap_use_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     encrypted_credentials: Mapped[str] = mapped_column(Text, nullable=False)
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
+    tenant_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tenant_daily_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     warmup_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     status: Mapped[str] = mapped_column(Text, nullable=False, default="active", server_default=text("'active'"))
     health_score: Mapped[int] = mapped_column(Integer, nullable=False, default=100, server_default=text("100"))

@@ -80,6 +80,20 @@ func (m *memSenderStore) IncrMailboxDailySent(_ context.Context, mailboxID strin
 	return m.dailySent[k], nil
 }
 
+func (m *memSenderStore) GetTenantDailySent(_ context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.dailySent[store.TenantRateLimitKey(workspaceID, tenantKey, now)], nil
+}
+
+func (m *memSenderStore) IncrTenantDailySent(_ context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := store.TenantRateLimitKey(workspaceID, tenantKey, now)
+	m.dailySent[k]++
+	return m.dailySent[k], nil
+}
+
 func (m *memSenderStore) MarkSendJobStatus(_ context.Context, _, sendJobID, status, _ string, _ bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -788,3 +802,90 @@ func TestSendJitterContextCancelAbortsBeforeSend(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessSendJob_TenantDailyLimitEnforced(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	wsID := "11111111-1111-1111-1111-111111111111"
+	mb1 := "22222222-2222-2222-2222-222222222221"
+	mb2 := "22222222-2222-2222-2222-222222222222"
+
+	st := newMemSenderStore()
+	st.mailboxes[mb1] = store.Mailbox{
+		ID:               mb1,
+		WorkspaceID:      wsID,
+		Email:            "alex1@outengine-test.com",
+		DisplayName:      "Alex 1",
+		Status:           "active",
+		DailyLimit:       5,
+		TenantKey:        "m365-tenant-a",
+		TenantDailyLimit: 2,
+		CreatedAt:        now.Add(-30 * 24 * time.Hour),
+	}
+	st.mailboxes[mb2] = store.Mailbox{
+		ID:               mb2,
+		WorkspaceID:      wsID,
+		Email:            "alex2@outengine-test.com",
+		DisplayName:      "Alex 2",
+		Status:           "active",
+		DailyLimit:       5,
+		TenantKey:        "m365-tenant-a",
+		TenantDailyLimit: 2,
+		CreatedAt:        now.Add(-30 * 24 * time.Hour),
+	}
+
+	spy := &spyTransport{}
+	metrics := &health.Metrics{}
+	eng := &Engine{
+		Store:     st,
+		Transport: spy,
+		Metrics:   metrics,
+		Now:       func() time.Time { return now },
+	}
+
+	// Send 1 via mb1 -> sent (tenant 1/2)
+	s1, err := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+		SendJobID:   "550e8400-e29b-41d4-a716-446655440601",
+		WorkspaceID: wsID,
+		MailboxID:   mb1,
+		ToEmail:     "lead1@example.com",
+		Subject:     "Hello 1",
+		BodyText:    "Body 1",
+	})
+	if err != nil || s1 != "sent" {
+		t.Fatalf("expected send 1 to succeed, got status=%q err=%v", s1, err)
+	}
+
+	// Send 2 via mb2 -> sent (tenant 2/2)
+	s2, err := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+		SendJobID:   "550e8400-e29b-41d4-a716-446655440602",
+		WorkspaceID: wsID,
+		MailboxID:   mb2,
+		ToEmail:     "lead2@example.com",
+		Subject:     "Hello 2",
+		BodyText:    "Body 2",
+	})
+	if err != nil || s2 != "sent" {
+		t.Fatalf("expected send 2 to succeed, got status=%q err=%v", s2, err)
+	}
+
+	// Send 3 via mb2 -> skipped_ratelimit (mb2 is only at 1/5, but shared tenant is at 2/2)
+	s3, err := eng.ProcessSendJob(context.Background(), store.SendJobMessage{
+		SendJobID:   "550e8400-e29b-41d4-a716-446655440603",
+		WorkspaceID: wsID,
+		MailboxID:   mb2,
+		ToEmail:     "lead3@example.com",
+		Subject:     "Hello 3",
+		BodyText:    "Body 3",
+	})
+	if err != nil || s3 != "skipped_ratelimit" {
+		t.Fatalf("expected send 3 to be skipped_ratelimit by tenant cap, got status=%q err=%v", s3, err)
+	}
+	if spy.calls.Load() != 2 {
+		t.Fatalf("expected 2 Transport.Send calls total, got %d", spy.calls.Load())
+	}
+	tenantSent, _ := st.GetTenantDailySent(context.Background(), wsID, "m365-tenant-a", now)
+	if tenantSent != 2 {
+		t.Fatalf("expected tenant daily counter 2, got %d", tenantSent)
+	}
+}
+

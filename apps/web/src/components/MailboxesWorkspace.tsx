@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Upload,
   Wifi,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -27,6 +28,8 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import type {
   Mailbox,
+  MailboxBulkImportResponse,
+  MailboxHealthSummary,
   ManagedDomain,
   WarmupConfig,
   WarmupLog,
@@ -57,11 +60,31 @@ export function MailboxesWorkspace({
   }, [paramTab]);
 
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
+  const [healthById, setHealthById] = useState<
+    Record<string, MailboxHealthSummary>
+  >({});
+  const [recomputingHealth, setRecomputingHealth] = useState(false);
+  const [resumingId, setResumingId] = useState<string | null>(null);
   const [domains, setDomains] = useState<ManagedDomain[]>([]);
   const [warmupEntries, setWarmupEntries] = useState<WarmupMailboxEntry[]>([]);
   const [error, setError] = useState<{ message: string; code?: string } | null>(
     null
   );
+
+  // Bulk CSV / OutEngine import modal
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkPreset, setBulkPreset] = useState<
+    "outengine_m365" | "zoho_india" | "gmail" | "custom"
+  >("outengine_m365");
+  const [bulkTenantKey, setBulkTenantKey] = useState("outengine-tenant-1");
+  const [bulkTenantDailyLimit, setBulkTenantDailyLimit] = useState("250");
+  const [bulkDailyLimit, setBulkDailyLimit] = useState("2");
+  const [bulkWarmupEnabled, setBulkWarmupEnabled] = useState(false);
+  const [bulkUpdateExisting, setBulkUpdateExisting] = useState(false);
+  const [bulkCsvText, setBulkCsvText] = useState("");
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkResult, setBulkResult] =
+    useState<MailboxBulkImportResponse | null>(null);
 
   // Mailbox connect modal
   const [addMbOpen, setAddMbOpen] = useState(false);
@@ -136,13 +159,19 @@ export function MailboxesWorkspace({
   const loadAll = useCallback(async () => {
     if (!isAuthenticated || !activeWorkspace) return;
     try {
-      const [mbs, doms, wu] = await Promise.all([
+      const [mbs, doms, wu, healthRows] = await Promise.all([
         api.listMailboxes(),
         api.listDomains(),
         api.listWarmup(),
+        api.getMailboxHealth().catch(() => [] as MailboxHealthSummary[]),
       ]);
       setMailboxes(mbs);
       setDomains(doms);
+      const nextHealth: Record<string, MailboxHealthSummary> = {};
+      for (const h of healthRows) {
+        nextHealth[h.mailbox_id] = h;
+      }
+      setHealthById(nextHealth);
 
       // Normalize warmup entries safely (handles both nested mailbox or flat { mailbox_id, email, config })
       const normalized: WarmupMailboxEntry[] = wu.map((raw) => {
@@ -464,12 +493,140 @@ export function MailboxesWorkspace({
     }
   };
 
+  const handleRecomputeHealth = async () => {
+    setRecomputingHealth(true);
+    setError(null);
+    try {
+      const rows = await api.recomputeMailboxHealth();
+      const nextHealth: Record<string, MailboxHealthSummary> = {};
+      for (const h of rows) {
+        nextHealth[h.mailbox_id] = h;
+      }
+      setHealthById(nextHealth);
+      await loadAll();
+      pushToast({
+        title: "Deliverability health recomputed",
+        description: `Updated 0–100 health scores for ${rows.length} mailbox${rows.length === 1 ? "" : "es"}.`,
+        variant: "success",
+      });
+    } catch (err) {
+      setErr(err);
+    } finally {
+      setRecomputingHealth(false);
+    }
+  };
+
+  const handleResumeMailbox = async (mb: Mailbox) => {
+    setResumingId(mb.id);
+    setError(null);
+    try {
+      await api.resumeMailbox(mb.id);
+      pushToast({
+        title: "Mailbox resumed",
+        description: `${mb.email} is active again.`,
+        variant: "success",
+      });
+      await loadAll();
+    } catch (err) {
+      setErr(err);
+    } finally {
+      setResumingId(null);
+    }
+  };
+
+  const handleBulkPresetChange = (
+    preset: "outengine_m365" | "zoho_india" | "gmail" | "custom"
+  ) => {
+    setBulkPreset(preset);
+    if (preset === "outengine_m365") {
+      setBulkDailyLimit("2");
+      setBulkWarmupEnabled(false);
+      setBulkTenantDailyLimit("250");
+      if (!bulkTenantKey) setBulkTenantKey("outengine-tenant-1");
+    } else if (preset === "zoho_india") {
+      setBulkDailyLimit("25");
+      setBulkWarmupEnabled(true);
+      setBulkTenantDailyLimit("");
+    } else if (preset === "gmail") {
+      setBulkDailyLimit("25");
+      setBulkWarmupEnabled(true);
+      setBulkTenantDailyLimit("");
+    } else {
+      setBulkDailyLimit("30");
+      setBulkWarmupEnabled(false);
+      setBulkTenantDailyLimit("");
+    }
+  };
+
+  const handleBulkImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bulkCsvText.trim()) {
+      setError({ message: "Paste CSV rows (with header) before importing." });
+      return;
+    }
+    setBulkSubmitting(true);
+    setError(null);
+    setBulkResult(null);
+    try {
+      const res = await api.bulkImportMailboxes({
+        preset: bulkPreset,
+        csv_text: bulkCsvText,
+        default_daily_limit: bulkDailyLimit
+          ? Number(bulkDailyLimit)
+          : undefined,
+        default_warmup_enabled: bulkWarmupEnabled,
+        default_tenant_key: bulkTenantKey.trim() || undefined,
+        default_tenant_daily_limit: bulkTenantDailyLimit
+          ? Number(bulkTenantDailyLimit)
+          : undefined,
+        skip_existing: !bulkUpdateExisting,
+        update_existing: bulkUpdateExisting,
+      });
+      setBulkResult(res);
+      pushToast({
+        title: "Bulk mailbox import complete",
+        description: `Created ${res.created}, updated ${res.updated}, skipped ${res.skipped}${res.errors.length ? `, ${res.errors.length} error(s)` : ""}.`,
+        variant: res.errors.length > 0 ? "info" : "success",
+      });
+      await loadAll();
+    } catch (err) {
+      setErr(err);
+    } finally {
+      setBulkSubmitting(false);
+    }
+  };
+
   return (
     <AppShell
       title="Mailboxes, Domains & Warmup"
       subtitle="Connect BYO SMTP/IMAP or OAuth senders, verify SPF/DKIM/DMARC records, and manage automated warmup ramps."
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRecomputeHealth}
+            disabled={recomputingHealth}
+            className="olk-btn-secondary text-xs"
+            title="Recompute 0–100 deliverability health scores from 7-day bounce, spam rescue & send telemetry"
+          >
+            {recomputingHealth ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Recompute Health
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBulkResult(null);
+              setBulkOpen(true);
+            }}
+            className="olk-btn-secondary text-xs"
+          >
+            <Upload className="h-3.5 w-3.5 text-brand" />
+            Bulk Import (CSV / OutEngine)
+          </button>
           <button
             type="button"
             onClick={() => handleOAuth("google")}
@@ -571,29 +728,70 @@ export function MailboxesWorkspace({
               </h2>
               <p className="mt-1 text-xs text-ink-muted">
                 Connect a local Mailpit mailbox (`mailpit:1025`), custom
-                SMTP/IMAP account, or Google / Microsoft 365 OAuth sender.
+                SMTP/IMAP account, Google / Microsoft 365 OAuth sender, or bulk
+                import 100 OutEngine M365 inboxes via CSV.
               </p>
-              <button
-                type="button"
-                onClick={() => setAddMbOpen(true)}
-                className="olk-btn-primary mt-4 text-xs"
-              >
-                <Plus className="h-4 w-4" /> Connect First Mailbox
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkResult(null);
+                    setBulkOpen(true);
+                  }}
+                  className="olk-btn-secondary text-xs"
+                >
+                  <Upload className="h-4 w-4 text-brand" /> Bulk Import CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddMbOpen(true)}
+                  className="olk-btn-primary text-xs"
+                >
+                  <Plus className="h-4 w-4" /> Connect First Mailbox
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {mailboxes.map((mb) => {
                 const test = testResults[mb.id];
+                const health = healthById[mb.id];
+                const score = health?.health_score ?? mb.health_score;
+                const scoreTextClass =
+                  score >= 80
+                    ? "text-brand-emerald"
+                    : score >= 50
+                    ? "text-amber-500"
+                    : "text-brand-crimson";
+                const scoreBarClass =
+                  score >= 80
+                    ? "bg-brand-emerald"
+                    : score >= 50
+                    ? "bg-amber-500"
+                    : "bg-brand-crimson";
+                const tenantKey = health?.tenant_key ?? mb.tenant_key;
+                const tenantLimit =
+                  health?.tenant_daily_limit ?? mb.tenant_daily_limit;
+                const tenantSentToday = health?.tenant_sent_today ?? 0;
+
                 return (
                   <div key={mb.id} className="olk-card p-5 space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h3 className="truncate font-mono text-sm font-bold text-ink-primary">
                             {mb.email}
                           </h3>
                           <StatusBadge status={mb.status} />
+                          {tenantKey && (
+                            <span
+                              title="Shared tenant TERRL daily ceiling"
+                              className="inline-flex items-center rounded-full border border-brand/30 bg-brand/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                            >
+                              TERRL {tenantKey}: {tenantSentToday}
+                              {tenantLimit ? `/${tenantLimit}` : ""}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs text-ink-muted">
                           {mb.display_name || "No display name"} • Provider:{" "}
@@ -632,22 +830,33 @@ export function MailboxesWorkspace({
                           Health Score
                         </span>
                         <div className="mt-1 flex items-center gap-2">
-                          <span className="font-mono font-bold tabular-nums text-brand-emerald">
-                            {mb.health_score}%
+                          <span
+                            className={`font-mono font-bold tabular-nums ${scoreTextClass}`}
+                          >
+                            {score}%
                           </span>
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-panel">
                             <div
-                              className="h-full bg-brand-emerald"
-                              style={{ width: `${mb.health_score}%` }}
+                              className={`h-full ${scoreBarClass}`}
+                              style={{ width: `${Math.max(0, Math.min(100, score))}%` }}
                             />
                           </div>
                         </div>
+                        {health && (
+                          <p className="mt-1 font-mono text-[10px] text-ink-muted">
+                            7d bounce: {(health.bounce_rate_7d * 100).toFixed(1)}%
+                            {health.spam_rescues_7d > 0
+                              ? ` • ${health.spam_rescues_7d} rescued`
+                              : ""}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <span className="text-[10px] font-semibold uppercase text-ink-muted">
                           Daily Limit
                         </span>
                         <p className="mt-1 font-mono font-bold tabular-nums text-ink-primary">
+                          {health ? `${health.sent_today}/` : ""}
                           {mb.daily_limit}/day
                         </p>
                       </div>
@@ -714,19 +923,36 @@ export function MailboxesWorkspace({
                       <span className="text-[11px] text-ink-muted">
                         Added {formatRelativeTime(mb.created_at)}
                       </span>
-                      <button
-                        type="button"
-                        disabled={testingId === mb.id}
-                        onClick={() => handleTestMailbox(mb.id)}
-                        className="olk-btn-secondary py-1.5 text-xs"
-                      >
-                        {testingId === mb.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Wifi className="h-3.5 w-3.5 text-brand" />
+                      <div className="flex items-center gap-2">
+                        {mb.status !== "active" && (
+                          <button
+                            type="button"
+                            disabled={resumingId === mb.id}
+                            onClick={() => handleResumeMailbox(mb)}
+                            className="olk-btn-primary py-1.5 text-xs"
+                          >
+                            {resumingId === mb.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" />
+                            )}
+                            Resume
+                          </button>
                         )}
-                        Test Connection
-                      </button>
+                        <button
+                          type="button"
+                          disabled={testingId === mb.id}
+                          onClick={() => handleTestMailbox(mb.id)}
+                          className="olk-btn-secondary py-1.5 text-xs"
+                        >
+                          {testingId === mb.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Wifi className="h-3.5 w-3.5 text-brand" />
+                          )}
+                          Test Connection
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1493,6 +1719,201 @@ export function MailboxesWorkspace({
             </table>
           </div>
         )}
+      </Modal>
+
+      {/* Bulk Import Mailboxes (CSV / OutEngine) Modal */}
+      <Modal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        title="Bulk Import Mailboxes (CSV / OutEngine)"
+        subtitle="Import 10–100+ sending inboxes in one shot with OutEngine M365 TERRL cap defaults or Zoho/Gmail presets."
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleBulkImport} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-ink-secondary">
+                Provider Preset
+              </label>
+              <select
+                value={bulkPreset}
+                onChange={(e) =>
+                  handleBulkPresetChange(
+                    e.target.value as
+                      | "outengine_m365"
+                      | "zoho_india"
+                      | "gmail"
+                      | "custom"
+                  )
+                }
+                className="olk-select w-full"
+              >
+                <option value="outengine_m365">
+                  OutEngine M365 (2/day · Warmup OFF · TERRL 250)
+                </option>
+                <option value="zoho_india">
+                  Zoho Mail India (25/day · smtppro.zoho.in:587)
+                </option>
+                <option value="gmail">
+                  Google Workspace / Gmail (25/day · smtp.gmail.com:587)
+                </option>
+                <option value="custom">Custom SMTP/IMAP CSV</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-ink-secondary">
+                Default Daily Limit / Inbox
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                value={bulkDailyLimit}
+                onChange={(e) => setBulkDailyLimit(e.target.value)}
+                className="olk-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-ink-secondary">
+                Tenant Key (TERRL Group, Optional)
+              </label>
+              <input
+                type="text"
+                value={bulkTenantKey}
+                onChange={(e) => setBulkTenantKey(e.target.value)}
+                placeholder="outengine-tenant-1"
+                className="olk-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-ink-secondary">
+                Tenant Daily Cap (TERRL, Optional)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                value={bulkTenantDailyLimit}
+                onChange={(e) => setBulkTenantDailyLimit(e.target.value)}
+                placeholder="250"
+                className="olk-input font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-xs text-ink-secondary">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkWarmupEnabled}
+                onChange={(e) => setBulkWarmupEnabled(e.target.checked)}
+                className="rounded border-line"
+              />
+              Enable OLK-WARMUP (leave OFF if OutEngine warms)
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkUpdateExisting}
+                onChange={(e) => setBulkUpdateExisting(e.target.checked)}
+                className="rounded border-line"
+              />
+              Update existing mailboxes if email already exists
+            </label>
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-semibold uppercase text-ink-secondary">
+                CSV Rows (email, display_name, password, [smtp_host, daily_limit, tenant_key...])
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setBulkCsvText(
+                    "email,display_name,password\n" +
+                      "alex1@yourdomain.com,Alex Team,app-pass-1\n" +
+                      "alex2@yourdomain.com,Alex Team,app-pass-2\n" +
+                      "alex3@yourdomain.com,Alex Team,app-pass-3"
+                  )
+                }
+                className="text-[11px] font-medium text-brand hover:underline"
+              >
+                Load Sample CSV
+              </button>
+            </div>
+            <textarea
+              rows={7}
+              value={bulkCsvText}
+              onChange={(e) => setBulkCsvText(e.target.value)}
+              placeholder={"email,display_name,password\nalex1@yourdomain.com,Alex,secret-pass"}
+              className="olk-input w-full font-mono text-xs"
+            />
+          </div>
+
+          {bulkResult && (
+            <div className="rounded-xl border border-line bg-surface-subtle/60 p-3 text-xs space-y-1">
+              <p className="font-semibold text-ink-primary">
+                Import Summary ({bulkResult.preset}):{" "}
+                <span className="font-mono text-brand-emerald">
+                  {bulkResult.created} created
+                </span>
+                ,{" "}
+                <span className="font-mono text-brand">
+                  {bulkResult.updated} updated
+                </span>
+                ,{" "}
+                <span className="font-mono text-ink-muted">
+                  {bulkResult.skipped} skipped
+                </span>
+                {bulkResult.errors.length > 0 && (
+                  <>
+                    ,{" "}
+                    <span className="font-mono text-brand-crimson">
+                      {bulkResult.errors.length} error(s)
+                    </span>
+                  </>
+                )}
+              </p>
+              {bulkResult.errors.slice(0, 5).map((errItem, idx) => (
+                <p key={idx} className="font-mono text-[11px] text-brand-crimson">
+                  Row {String(errItem.row ?? idx + 1)} ({String(errItem.email ?? "unknown")}):{" "}
+                  {String(errItem.error ?? "Invalid row")}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setBulkOpen(false)}
+              className="olk-btn-secondary"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={bulkSubmitting}
+              className="olk-btn-primary"
+            >
+              {bulkSubmitting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Importing...
+                </>
+              ) : (
+                <>
+                  <Upload className="h-3.5 w-3.5" />
+                  Import Mailboxes
+                </>
+              )}
+            </button>
+          </div>
+        </form>
       </Modal>
     </AppShell>
   );

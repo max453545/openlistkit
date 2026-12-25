@@ -22,9 +22,10 @@ const (
 	StreamSendJobs    = "stream:send_jobs"
 	SendConsumerGroup = "send-workers"
 
-	StreamInboundEvents  = "stream:inbound_events"
-	RateLimitInboxPrefix = "ratelimit:inbox:"
-	RateLimitTTL         = 172800 * time.Second
+	StreamInboundEvents   = "stream:inbound_events"
+	RateLimitInboxPrefix  = "ratelimit:inbox:"
+	RateLimitTenantPrefix = "ratelimit:tenant:"
+	RateLimitTTL          = 172800 * time.Second
 )
 
 // GreylistEntry represents the JSON member stored in zset:greylist_retry.
@@ -282,6 +283,25 @@ return val
 // IncrMailboxDailySent atomically increments ratelimit:inbox:<mailbox_id>:<YYYY-MM-DD> and sets EXPIRE 172800.
 func (r *RedisStore) IncrMailboxDailySent(ctx context.Context, mailboxID string, now time.Time) (int64, error) {
 	return incrRateLimitScript.Run(ctx, r.client, []string{RateLimitKey(mailboxID, now)}, int(RateLimitTTL.Seconds())).Int64()
+}
+
+// TenantRateLimitKey formats ratelimit:tenant:<workspace_id>:<tenant_key>:<YYYY-MM-DD> in UTC.
+func TenantRateLimitKey(workspaceID, tenantKey string, now time.Time) string {
+	return fmt.Sprintf("%s%s:%s:%s", RateLimitTenantPrefix, workspaceID, tenantKey, now.UTC().Format("2006-01-02"))
+}
+
+// GetTenantDailySent returns the current counter for ratelimit:tenant:<workspace_id>:<tenant_key>:<YYYY-MM-DD>.
+func (r *RedisStore) GetTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	val, err := r.client.Get(ctx, TenantRateLimitKey(workspaceID, tenantKey, now)).Int64()
+	if errors.Is(err, redis.Nil) {
+		return 0, nil
+	}
+	return val, err
+}
+
+// IncrTenantDailySent atomically increments ratelimit:tenant:<workspace_id>:<tenant_key>:<YYYY-MM-DD> and sets EXPIRE 172800.
+func (r *RedisStore) IncrTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	return incrRateLimitScript.Run(ctx, r.client, []string{TenantRateLimitKey(workspaceID, tenantKey, now)}, int(RateLimitTTL.Seconds())).Int64()
 }
 
 // ClaimMailpitSeen atomically marks a Mailpit message ID as seen for a mailbox (returns true if newly claimed).

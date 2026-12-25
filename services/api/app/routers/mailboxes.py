@@ -9,10 +9,20 @@ from app.core.database import get_db
 from app.core.deps import WorkspaceContext, get_workspace_context, require_write_role
 from app.core.errors import AppError
 from app.models.outreach import Mailbox
-from app.schemas.outreach import MailboxCreate, MailboxOut, MailboxPatch, MailboxTestResponse
+from app.schemas.outreach import (
+    MailboxBulkImportRequest,
+    MailboxBulkImportResponse,
+    MailboxCreate,
+    MailboxHealthOut,
+    MailboxOut,
+    MailboxPatch,
+    MailboxTestResponse,
+)
 from app.services.mailbox_service import (
     build_oauth_authorize_url,
+    bulk_import_mailboxes,
     create_mailbox,
+    get_workspace_mailbox_health,
     handle_oauth_callback,
     resume_mailbox,
     test_mailbox_connection,
@@ -58,7 +68,63 @@ async def create_mailbox_route(
         username=payload.username,
         password=payload.password,
         daily_limit=payload.daily_limit,
+        warmup_enabled=payload.warmup_enabled,
+        tenant_key=payload.tenant_key,
+        tenant_daily_limit=payload.tenant_daily_limit,
     )
+
+
+@router.post(
+    "/mailboxes/bulk-import",
+    response_model=MailboxBulkImportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def bulk_import_mailboxes_route(
+    payload: MailboxBulkImportRequest,
+    ctx: WorkspaceContext = Depends(require_write_role),
+    db: AsyncSession = Depends(get_db),
+) -> MailboxBulkImportResponse:
+    res = await bulk_import_mailboxes(
+        db,
+        workspace_id=ctx.workspace_id,
+        actor_type=ctx.actor_type,
+        actor_id=ctx.actor_id,
+        preset=payload.preset,
+        csv_text=payload.csv_text,
+        items=[item.model_dump() for item in payload.items],
+        default_daily_limit=payload.default_daily_limit,
+        default_warmup_enabled=payload.default_warmup_enabled,
+        default_tenant_key=payload.default_tenant_key,
+        default_tenant_daily_limit=payload.default_tenant_daily_limit,
+        skip_existing=payload.skip_existing,
+        update_existing=payload.update_existing,
+    )
+    return MailboxBulkImportResponse(
+        preset=res["preset"],
+        created=res["created"],
+        updated=res["updated"],
+        skipped=res["skipped"],
+        errors=res["errors"],
+        mailboxes=[MailboxOut.model_validate(mb) for mb in res["mailboxes"]],
+    )
+
+
+@router.get("/mailboxes/health", response_model=list[MailboxHealthOut])
+async def get_mailbox_health_route(
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: AsyncSession = Depends(get_db),
+) -> list[MailboxHealthOut]:
+    rows = await get_workspace_mailbox_health(db, workspace_id=ctx.workspace_id, persist=False)
+    return [MailboxHealthOut(**row) for row in rows]
+
+
+@router.post("/mailboxes/health/recompute", response_model=list[MailboxHealthOut])
+async def recompute_mailbox_health_route(
+    ctx: WorkspaceContext = Depends(require_write_role),
+    db: AsyncSession = Depends(get_db),
+) -> list[MailboxHealthOut]:
+    rows = await get_workspace_mailbox_health(db, workspace_id=ctx.workspace_id, persist=True)
+    return [MailboxHealthOut(**row) for row in rows]
 
 
 @router.get("/mailboxes/{mailbox_id}", response_model=MailboxOut)

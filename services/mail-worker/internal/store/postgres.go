@@ -89,6 +89,8 @@ type Mailbox struct {
 	WarmupEnabled        bool
 	Status               string
 	HealthScore          int
+	TenantKey            string
+	TenantDailyLimit     int
 	CreatedAt            time.Time
 }
 
@@ -347,7 +349,8 @@ func (s *PostgresStore) GetMailbox(ctx context.Context, workspaceID, mailboxID s
 		SELECT id::text, workspace_id::text, email, display_name, provider,
 		       smtp_host, smtp_port, smtp_use_tls,
 		       imap_host, imap_port, imap_use_tls,
-		       encrypted_credentials, daily_limit, warmup_enabled, status, health_score, created_at
+		       encrypted_credentials, daily_limit, warmup_enabled, status, health_score,
+		       COALESCE(tenant_key, ''), COALESCE(tenant_daily_limit, 0), created_at
 		FROM mailboxes
 		WHERE id = $1 AND workspace_id = $2`,
 		mbUUID, wsUUID,
@@ -355,7 +358,8 @@ func (s *PostgresStore) GetMailbox(ctx context.Context, workspaceID, mailboxID s
 		&m.ID, &m.WorkspaceID, &m.Email, &m.DisplayName, &m.Provider,
 		&m.SMTPHost, &m.SMTPPort, &m.SMTPUseTLS,
 		&imapHost, &imapPort, &m.IMAPUseTLS,
-		&m.EncryptedCredentials, &m.DailyLimit, &m.WarmupEnabled, &m.Status, &m.HealthScore, &m.CreatedAt,
+		&m.EncryptedCredentials, &m.DailyLimit, &m.WarmupEnabled, &m.Status, &m.HealthScore,
+		&m.TenantKey, &m.TenantDailyLimit, &m.CreatedAt,
 	)
 	if err != nil {
 		return nil, err

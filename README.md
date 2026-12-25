@@ -4,7 +4,7 @@
 
 **OpenListKit** is an open-source, self-hosted B2B lead discovery, 3-stage email verification, outbound campaign sequencing, domain deliverability, peer warmup, and unified Master Inbox platform — built under the **GNU Affero General Public License v3.0 (AGPLv3)**.
 
-See [`docs/ROADMAP.md`](./docs/ROADMAP.md) for the complete **M0–M10** (Done) roadmap, **Phase 3 `M11`–`M13`** (Planned Omnichannel & Instagram Campaigns), the **Production Launch Operator Checklist**, and the **Creator Outreach & Instagram Playbook**.
+See [`docs/ROADMAP.md`](./docs/ROADMAP.md) for the complete **M0–M10 + M11a** (Done) roadmap, **Phase 3 `M11b`–`M13`** (Planned Omnichannel & Instagram Campaigns), the **OutEngine + OpenListKit Production Stack**, and the **Creator Outreach & Instagram Playbook**.
 
 ## Architecture Overview
 

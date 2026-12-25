@@ -243,10 +243,38 @@ export interface Mailbox {
   warmup_enabled: boolean;
   status: MailboxStatus | string;
   health_score: number;
+  tenant_key?: string | null;
+  tenant_daily_limit?: number | null;
   last_error?: string | null;
   last_synced_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface MailboxBulkImportResponse {
+  preset: string;
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: Array<Record<string, unknown>>;
+  mailboxes: Mailbox[];
+}
+
+export interface MailboxHealthSummary {
+  mailbox_id: string;
+  email: string;
+  status: string;
+  health_score: number;
+  daily_limit: number;
+  sent_today: number;
+  tenant_key?: string | null;
+  tenant_daily_limit?: number | null;
+  tenant_sent_today: number;
+  sent_7d: number;
+  bounced_7d: number;
+  failed_7d: number;
+  bounce_rate_7d: number;
+  spam_rescues_7d: number;
 }
 
 export interface ManagedDomain {

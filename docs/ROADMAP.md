@@ -6,7 +6,7 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 
 ## 1. Milestone Status & Checklist
 
-### Engineering Roadmap (`M0`–`M10`) — **11 / 11 Done**
+### Engineering Roadmap (`M0`–`M11a`) — **12 / 12 Done**
 
 | Milestone | Focus Area | Status | Key Deliverables |
 | :--- | :--- | :--- | :--- |
@@ -21,8 +21,9 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 | **M8** | Optional JS-Rendered Crawler Sidecar | **Done** | `Crawl4AI` + Chromium FastAPI sidecar (`services/crawler`, `--profile crawler`) with graceful local/HTTP fallback |
 | **M9** | Production Deployment & Observability | **Done** | Standalone `deploy/prod/docker-compose.prod.yml` + Caddy auto-HTTPS, preflight/backup/restore scripts, Prometheus & Grafana provisioning (`deploy/observability/`) |
 | **M10** | CI, Browser E2E & Live Smoke Harness | **Done** | GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/`), opt-in live-provider smoke suite (`tests/smoke/`) |
+| **M11a** | OutEngine Parity (Bulk CSV Import, M365 `TERRL` Cap & Health Score) | **Done** | `POST /api/v1/mailboxes/bulk-import` (`outengine_m365` / `zoho_india` / `gmail` / `custom` presets), shared-tenant `TERRL` daily cap (`ratelimit:tenant:<ws>:<tenant>:<day>`) in Python scheduler + Go `mail-worker`, `0–100` Deliverability Health Score (`GET/POST /api/v1/mailboxes/health`), and `/mailboxes` Bulk Importer + TERRL/Health UI |
 
-#### Completed Engineering Checklist (`M0`–`M10`)
+#### Completed Engineering Checklist (`M0`–`M11a`)
 - [x] **M0:** Postgres 16 + `pgvector`, Redis 7, Mailpit, JWT + `olk_live_` API keys, strict multi-workspace isolation, 10,000 initial credits, Python↔Go AES-256-GCM vault.
 - [x] **M1:** Native Go 3-stage verifier (syntax/hygiene, DNS MX, SMTP `RCPT TO`, greylist backoff, catch-all cache, SOCKS5 relay, optional external plugin hook).
 - [x] **M2:** Website discovery + email permutator, BYO Apollo/Hunter/Prospeo/PDL waterfall, CSV import/export, hybrid `pgvector` + `pg_trgm` AI ICP search.
@@ -34,31 +35,32 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 - [x] **M8:** Optional `Crawl4AI` + Chromium sidecar (`services/crawler`, `--profile crawler`) wired via `CRAWLER_SERVICE_URL`.
 - [x] **M9:** Hardened Caddy auto-HTTPS Compose stack (`deploy/prod/`), `preflight-check.sh`, `backup-postgres.sh`, `restore-postgres.sh`, Prometheus + Grafana (`openlistkit-overview.json`).
 - [x] **M10:** GitHub Actions CI (`.github/workflows/ci.yml`), Playwright browser E2E (`tests/e2e/playwright/test_browser_flows.py`), env-gated live-provider smoke tests (`tests/smoke/test_live_providers.py`).
+- [x] **M11a:** Alembic migration `0002_mailbox_tenant_terrl`, `POST /api/v1/mailboxes/bulk-import` with `outengine_m365` (`2/day`, Warmup OFF, `TERRL 250/day`) / `zoho_india` / `gmail` / `custom` presets, per-tenant `TERRL` daily cap enforced in Python scheduler + Go `mail-worker`, `0–100` deliverability health score API (`GET /api/v1/mailboxes/health`, `POST /api/v1/mailboxes/health/recompute`), and `/mailboxes` Bulk CSV Importer + Health/TERRL UI.
 
-### Phase 3 — Omnichannel & Creator Outreach Roadmap (`M11`–`M13`) — **Planned**
+### Phase 3 — Omnichannel & Creator Outreach Roadmap (`M11b`–`M13`) — **Planned**
 
 | Milestone | Focus Area | Status | Planned Deliverables |
 | :--- | :--- | :--- | :--- |
-| **M11** | Official Instagram Messaging & Hybrid Warm-Queue | **Planned** | Official Meta Instagram Messaging API webhook (`POST /webhooks/instagram`), `ig.me/m/<handle>?ref=lead_<id>` attribution + `stop_on_reply`, 24h / 7-day window countdowns, AI DM auto-responder with human escalation, Comment-to-DM Private Replies API (`750/hr/account`), and Human-in-the-Loop IG Warm Task Queue inside sequences |
+| **M11b** | Official Instagram Messaging & Hybrid Warm-Queue | **Planned** | Official Meta Instagram Messaging API webhook (`POST /webhooks/instagram`), `ig.me/m/<handle>?ref=lead_<id>` attribution + `stop_on_reply`, 24h / 7-day window countdowns, AI DM auto-responder with human escalation, Comment-to-DM Private Replies API (`750/hr/account`), and Human-in-the-Loop IG Warm Task Queue inside sequences |
 | **M12** | WhatsApp Business Cloud API & Omnichannel Inbox | **Planned** | Direct Meta WhatsApp Business Cloud API (0% BSP markup), approved template management, 24h customer service window tracking, 72h Click-to-WhatsApp ad reply tracking, and unified Email + Instagram DM + WhatsApp Master Inbox |
 | **M13** | Creator & Local SMB Discovery + Affiliate Tracking | **Planned** | Extended creator CSV schema (IG handle, follower tier, niche, engagement notes, bio email, affiliate code/status), `ig.me?ref=` and referral attribution analytics, and multi-seat real-human social task assignment with per-seat daily caps |
 
-#### Planned Phase 3 Checklist (`M11`–`M13`)
-- [ ] **M11:** Add `POST /webhooks/instagram` to ingest `ig.me/m/<handle>?ref=lead_<id>` clicks, inbound DMs, Story replies, and Click-to-Direct ad chats into Master Inbox with automatic lead attribution and `stop_on_reply` on linked email sequences.
-- [ ] **M11:** Track official Meta messaging windows (**24h** for organic DMs / `ig.me` / comments, **7 days** for Click-to-Direct ad threads) and run AI DM qualification/onboarding with mandatory human escalation.
-- [ ] **M11:** Add native **Comment-to-DM** keyword triggers (`PARTNER`, `KIT`) using Meta's official Private Replies API (up to **750/hr/account**).
-- [ ] **M11:** Build a **Human-in-the-Loop IG Warm Task Queue** inside sequences (`Auto Email` → `Queued IG Story/Reel Warm Touch` → `18–24h gap` → `Queued AI-Drafted IG DM` capped at `15–20/day` per real team seat → `Auto Email Follow-up`).
+#### Planned Phase 3 Checklist (`M11b`–`M13`)
+- [ ] **M11b:** Add `POST /webhooks/instagram` to ingest `ig.me/m/<handle>?ref=lead_<id>` clicks, inbound DMs, Story replies, and Click-to-Direct ad chats into Master Inbox with automatic lead attribution and `stop_on_reply` on linked email sequences.
+- [ ] **M11b:** Track official Meta messaging windows (**24h** for organic DMs / `ig.me` / comments, **7 days** for Click-to-Direct ad threads) and run AI DM qualification/onboarding with mandatory human escalation.
+- [ ] **M11b:** Add native **Comment-to-DM** keyword triggers (`PARTNER`, `KIT`) using Meta's official Private Replies API (up to **750/hr/account**).
+- [ ] **M11b:** Build a **Human-in-the-Loop IG Warm Task Queue** inside sequences (`Auto Email` → `Queued IG Story/Reel Warm Touch` → `18–24h gap` → `Queued AI-Drafted IG DM` capped at `15–20/day` per real team seat → `Auto Email Follow-up`).
 - [ ] **M12:** Integrate direct Meta WhatsApp Business Cloud API (0% BSP markup; India Oct 2026 rates: ₹0.8631/marketing msg, ₹0.115/utility or service msg, first 1,000 service replies/mo free, 72h Click-to-WhatsApp replies free) with approved templates and 24h service window tracking.
 - [ ] **M12:** Unify Email, Instagram DM, and WhatsApp threads inside Master Inbox with channel badges and window countdowns.
 - [ ] **M13:** Extend creator CSV import/schema (Instagram handle, follower tier, niche, engagement notes, bio email, affiliate code/status), `ig.me?ref=` and referral attribution analytics, and multi-seat real-human task routing with per-seat daily caps.
 
 #### Remaining — Operator Setup Required to Run Live Campaigns
 - [ ] Provision a 24/7 VPS (4 GB+ RAM, Ubuntu 24.04, Docker — or **Oracle Cloud Always Free** ARM VM) and point DNS `A` records for `app.<domain>` and `api.<domain>`. *(Or start on **InstaBox Free** for quick \$0 sandbox testing first.)*
-- [ ] Buy 2–3 **secondary lookalike sending domains** and create 2–3 Google Workspace, Microsoft 365, Purelymail, or Zoho Mail Lite mailboxes per domain.
+- [ ] Provision your sending mailboxes: **OutEngine M365** (`~₹2,500–₹2,600/mo` / `~$29–$30/mo` for 100 warmed inboxes on 1 domain — **recommended finalized stack**), or 2–3 secondary lookalike `.com` domains with Zoho Mail Lite India / Google Workspace / Microsoft 365 mailboxes.
 - [ ] Create and configure `deploy/prod/.env.prod` with strong secrets, HTTPS URLs, a real LLM key, and optional BYO enrichment/DNS keys.
 - [ ] Pass `./deploy/prod/scripts/preflight-check.sh deploy/prod/.env.prod` and boot the production stack with Caddy HTTPS + Prometheus/Grafana.
 - [ ] Run opt-in live-provider smoke tests (`tests/smoke/`) against your real LLM, DNS zone, SMTP mailbox, and email verifier.
-- [ ] Onboard domains on `/domains` (green SPF/DKIM/DMARC/MX), connect & test mailboxes on `/mailboxes` (`SMTP: OK` & `IMAP: OK`), and warm up for **14–21 days**.
+- [ ] Onboard domains on `/domains` (green SPF/DKIM/DMARC/MX), bulk-import your OutEngine CSV (`outengine_m365` preset: `daily_limit=2`, Warmup OFF, `TERRL 250/day`) or connect & test mailboxes on `/mailboxes` (`SMTP: OK` & `IMAP: OK`), and verify health scores (`0–100`).
 - [ ] Schedule daily PostgreSQL backups (`backup-postgres.sh`), import/discover & verify your first 200–500 targeted leads (enrolling only `valid`), and launch Campaign #1.
 
 #### Optional Future Work (Only If Commercializing as a Public SaaS)
@@ -69,16 +71,17 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 
 ---
 
-### Core Architecture Summary (`M0`–`M10`)
+### Core Architecture Summary (`M0`–`M11a`)
 - **M0–M6 Platform:** FastAPI (`services/api`), PostgreSQL 16 (`pgvector`, `pg_trgm`, `uuid-ossp`), Redis 7 Streams/Rate Limits, Go `mail-worker` (`services/mail-worker`), Next.js 15 console (`apps/web`), and `packages/mcp-skills/`.
 - **M7 Guardrails & Adapters:** Evaluates 7-day hard-bounce ratios against `BOUNCE_RATE_AUTO_PAUSE_THRESHOLD` (`0.05`) once `BOUNCE_RATE_MIN_SENT_SAMPLE` (`20`) is reached; pauses unhealthy mailboxes/campaigns, records audit logs/webhooks, rotates active mailboxes on campaign ticks, and adds `POST /api/v1/mailboxes/{mailbox_id}/resume`. Adds `SMTP_SEND_JITTER_MIN_MS` / `SMTP_SEND_JITTER_MAX_MS` (`15000–45000` ms recommended in prod) + `openlistkit_worker_send_jitter_applied_total`, API `GET /metrics`, strict `CORS_ALLOWED_ORIGINS`, and live Cloudflare/Porkbun/Namecheap/Mailcow/Google Workspace adapters.
 - **M8 Crawler Sidecar (`services/crawler`):** Optional container on port `8002` (`GET /healthz`, `POST /crawl`), chaining remote `CRAWLER_SERVICE_URL` → local `crawl4ai` → `httpx` + BeautifulSoup.
 - **M9 Production & Observability (`deploy/`):** `deploy/prod/docker-compose.prod.yml` runs Caddy 2 HTTPS (`deploy/prod/Caddyfile` with security headers and `flush_interval -1` on `/mcp*`), internal-only Postgres & Redis, `ENFORCE_RAMPUP_CEILING=true`, `OAUTH_DEV_MOCK=false`, `15–45s` SMTP jitter, preflight/backup/restore scripts, and Prometheus scraping `api:8000/metrics` + `mail-worker:8081/metrics` into Grafana.
 - **M10 CI, Playwright & Live Smoke:** GitHub Actions runs `api-test`, `worker-test`, `web-build`, and `e2e-full-stack` (26 E2E tests + 4 Playwright browser tests), paired with env-gated live-provider smoke tests in `tests/smoke/`.
+- **M11a OutEngine Parity:** Adds `tenant_key` + `tenant_daily_limit` (`0002_mailbox_tenant_terrl`), `POST /api/v1/mailboxes/bulk-import` (`outengine_m365` / `zoho_india` / `gmail` / `custom` presets), shared-tenant `TERRL` daily ceiling enforcement (`ratelimit:tenant:<workspace_id>:<tenant_key>:<YYYY-MM-DD>`) in both the Python campaign scheduler and Go `mail-worker`, `0–100` deliverability health scoring (`GET /api/v1/mailboxes/health`, `POST /api/v1/mailboxes/health/recompute`), and the `/mailboxes` Bulk CSV Importer + Health/TERRL UI.
 
 ---
 
-## 2. Cost & Hosting Paths: Free Testing (Recipe A) vs. Ultra-Lean Production (Recipe B)
+## 2. Cost & Hosting Paths: Free Testing (Recipe A) vs. Finalized OutEngine + OpenListKit Production Stack
 
 ### Component-by-Component Free Options (`$0`)
 
@@ -91,15 +94,16 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 | **LLM (Search, Copy, Triage)** | **Groq** free tier, **Google AI Studio (Gemini)** free tier, **OpenRouter** (`:free` models), or **self-hosted Ollama** | OpenAI-compatible via `LLM_BASE_URL` + `LLM_API_KEY`. |
 | **Lead Sourcing** | Built-in **$0 website discovery** + email permutation + CSV import + free tiers on **Apollo / Hunter / Prospeo** | Combine `$0` discovery + CSVs with ~25–100 free monthly API lookups per provider. |
 | **Email Verification** | Built-in **Go 3-Stage Verifier** | Syntax/role/disposable + DNS MX are always **$0**; live `RCPT TO` is **$0** with open port 25 (or via optional SOCKS5/BYO verifier on port-25-blocked hosts). |
-| **Warmup & Guardrails** | Built-in **peer warmup ring, IMAP spam rescue & bounce circuit breaker** | **$0** (replaces paid warmup subscriptions). |
+| **Warmup & Guardrails** | Built-in **peer warmup ring, IMAP spam rescue & bounce circuit breaker** | **$0** (replaces paid warmup subscriptions; leave `OLK-WARMUP` OFF when OutEngine warms your inboxes). |
 
 ### What NOT to Use for Real Cold Outreach
-- **Free `@gmail.com` / `@outlook.com`:** Low limits, low B2B trust, rapid suspension on unsolicited outreach *(for **Recipe-A creator pilot validation only**, 1–2 aged `@gmail.com` App Passwords capped at 15–20/day may be used before upgrading to secondary domains in Recipe B)*.
+- **Purelymail (Banned Nov 15, 2026):** Purelymail explicitly prohibited automated email warming and cold email outreach as of Nov 15, 2026, enforcing `421`/`451` throttling and account suspension. Do **not** use Purelymail for cold outreach.
+- **Free `@gmail.com` / `@outlook.com`:** Low limits, low B2B trust, rapid suspension on unsolicited outreach *(for **Recipe-A creator pilot validation only**, 1–2 aged `@gmail.com` App Passwords capped at 15–20/day may be used before upgrading to production domains)*.
 - **Free Brevo / SendGrid / Mailgun / Resend accounts:** Transactional relays strictly ban cold email and suspend accounts automatically.
 - **Zoho Mail Forever Free tier:** Disables **SMTP & IMAP**, which OpenListKit requires to send and ingest replies.
 - **Free `duckdns.org` / dynamic-DNS domains as sender addresses:** Heavily penalized by spam filters.
 
-### Two Recommended Recipes
+### Recommended Stacks
 
 - **Recipe A — 100% Free (`₹0 / $0`) Creator Pilot & End-to-End Validation:**
   - **Host:** Local PC (`docker compose --profile app up -d`) **or** InstaBox Free **or** Oracle Cloud Always Free + DuckDNS (`myolk-app.duckdns.org` / `myolk-api.duckdns.org`).
@@ -107,11 +111,15 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
   - **Leads & Verification:** CSV import + `$0` discovery + DNS/MX verification.
   - **Mailboxes (pilot/test only):** Mailpit sandbox (`:8025`) or 1–2 aged `@gmail.com` App Passwords strictly capped at **15–20 emails/day** each (validating Batch 1 = 50 creators → 200–250 micro-creators total before purchasing domains).
 
-- **Recipe B — Ultra-Lean Real Cold Campaigns (Lowest Cost for Real Replies):**
-  - **VPS + DNS + LLM + Warmup + Monitoring:** **$0** via Oracle Cloud Always Free + Cloudflare Free + Groq/Ollama + OpenListKit built-in tools *(or a ~$4–$6/mo Hetzner/DigitalOcean VPS if Oracle capacity is unavailable or you want an easier firewall)*.
+- **Finalized Production Stack — OutEngine + OpenListKit (`~₹2,600–₹3,100/mo` / `~$30–$37/mo`):**
+  - **Sending Infrastructure:** **OutEngine** managed M365 tenant (`100 warmed inboxes` on 1 domain, `~₹2,500–₹2,600/mo` / `~$29–$30/mo`).
+  - **Sequencer, Verifier, Master Inbox & Guardrails:** **OpenListKit** self-hosted (`₹0` software + Oracle Always Free `₹0` or Hetzner/DO VPS `~₹350–₹500/mo`).
+  - **Safe Launch Settings (`M11a` preset `outengine_m365`):** Import all 100 inboxes in one shot via `POST /api/v1/mailboxes/bulk-import` (or `/mailboxes` → **Bulk Import (CSV / OutEngine)**) with `daily_limit=2` (ramping to `3–5` after clean 7-day health), `warmup_enabled=false` (so OutEngine warms without double-warming), and `tenant_daily_limit=250` (`TERRL` cap enforced in both Python scheduler and Go `mail-worker`).
+
+- **Recipe B Alternative — Direct BYO Secondary Domains (Full Ownership):**
+  - **VPS + DNS + LLM + Warmup + Monitoring:** **$0** via Oracle Cloud Always Free + Cloudflare Free + Groq/Ollama + OpenListKit built-in tools *(or a ~$4–$6/mo Hetzner/DigitalOcean VPS)*.
   - **1–2 Secondary `.com` Domains:** ~$11.17/yr (~₹950–₹1,000/yr) each via Cloudflare Registrar or Porkbun.
-  - **Cheapest Working SMTP+IMAP Mailboxes:**
-    - **Purelymail:** ~$10/yr total across multiple custom domains/inboxes (full SMTP + IMAP).
+  - **Direct SMTP+IMAP Mailboxes:**
     - **Zoho Mail Lite (India):** ~₹59 + GST/mailbox/mo (includes SMTP + IMAP on `.in` hosts).
     - **Microsoft 365 Basic (India):** ~₹170 + GST/mailbox/mo.
     - **Google Workspace Starter (India):** ~₹270 + GST/mailbox/mo (strongest primary-inbox placement as you scale).
@@ -120,9 +128,10 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 
 | Tier / Setup | Infrastructure & Scale | Estimated Cost (INR) | Estimated Cost (USD) | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Recipe A Pilot** | InstaBox Free or Oracle Cloud Always Free + DuckDNS + Groq free LLM + 1–2 aged `@gmail.com` App Passwords (`15–20/day` each) | **₹0** | **$0** | Pilot validation (Batch 1 = 50 creators → 200–250 micro-creators total). Upgrade to Recipe B before scaling. |
-| **Recipe B Lean Production** | 1–2 Cloudflare/Porkbun `.com` domains + 3–6 inboxes (~`75–150 emails/day`) | **~₹3,460–₹7,860** upfront | **~$40–$92** upfront | `.com` @ $11.17/yr (~₹950–₹1,000/yr) + Zoho Mail Lite (₹59+GST/mo), M365 Basic (₹170+GST/mo), Google Starter (₹270+GST/mo), or Purelymail (~$10/yr). |
-| **500 Emails/Day Scale** | 8 secondary domains + 20–21 inboxes @ `25/day` (self-hosted on free/lean VPS) | **~₹2,700–₹7,000/mo** | **~$32–$82/mo** | Full ownership of domains, inboxes, lead DB, and warmup ring. |
+| **Recipe A Pilot** | InstaBox Free or Oracle Cloud Always Free + DuckDNS + Groq free LLM + 1–2 aged `@gmail.com` App Passwords (`15–20/day` each) | **₹0** | **$0** | Pilot validation (Batch 1 = 50 creators → 200–250 micro-creators total). Upgrade before scaling. |
+| **Finalized Stack: OutEngine + OpenListKit** | 100 OutEngine M365 inboxes (`2/day` → `3–5/day`, `TERRL 250/day`) + self-hosted OpenListKit (`200–500 emails/day`) | **~₹2,600–₹3,100/mo** | **~$30–$37/mo** | One-click CSV import (`outengine_m365` preset), OutEngine warmup + OpenListKit bounce circuit breaker & Master Inbox. |
+| **Recipe B Lean Production (BYO)** | 1–2 Cloudflare/Porkbun `.com` domains + 3–6 inboxes (~`75–150 emails/day`) | **~₹3,460–₹7,860** upfront | **~$40–$92** upfront | `.com` @ $11.17/yr (~₹950–₹1,000/yr) + Zoho Mail Lite (₹59+GST/mo), M365 Basic (₹170+GST/mo), or Google Starter (₹270+GST/mo). |
+| **500 Emails/Day BYO Scale** | 8 secondary domains + 20–21 inboxes @ `25/day` (self-hosted on free/lean VPS) | **~₹2,700–₹7,000/mo** | **~$32–$82/mo** | Full ownership of domains, inboxes, lead DB, and warmup ring. |
 | **Commercial ListKit (Reference)** | 1 Bundle (`1,000/day`, 10k credits, 20 domains, 40 Google inboxes) | **~₹51,000/mo** | **$597/mo** | Managed SaaS; leased sending domains are deleted if canceled. |
 | **Optional Instagram Paid Booster (India)** | Click-to-Instagram-Direct ads targeting creator interests | **~₹20–₹60 / chat** (`₹1,500–₹3,000` test) | **~$0.25–$0.70 / chat** (`$18–$36` test) | Unlocks Meta's **7-day official promotional messaging window** (Sept 28, 2026 policy update). |
 
@@ -174,7 +183,7 @@ OpenListKit is an open-source, self-hosted B2B lead discovery, 3-stage email ver
 | **Step 1.1 & 1.2** (VPS + UFW) | Replace with **Oracle Cloud Always Free** ARM VM + Oracle's **two firewalls** (VCN Security List + Ubuntu `iptables`) | → Step 1.3 (DuckDNS or Custom) |
 | **Step 1.3** (DNS Records) | **Recipe A:** Use **2 free DuckDNS subdomains** (`myolk-app.duckdns.org`, `myolk-api.duckdns.org`)<br>**Recipe B:** Use `app.<domain>` + `api.<domain>` `A` records | → Step 1.4 |
 | **Step 1.4** (Port-25 Check) | Oracle Cloud blocks outbound port 25 by default — DNS MX + syntax still work at `$0`; use BYO verifier/SOCKS5 or external CSV verify for Stage 2 SMTP | → Step 2 |
-| **Step 2** (Sending Domains & Mailboxes) | **Recipe A:** Skip custom domains; test only to your own second address with 1 spare Gmail App Password or Mailpit<br>**Recipe B:** 1–2 `.com` domains + **Purelymail** or **Zoho Mail Lite India** | → Step 3 |
+| **Step 2** (Sending Domains & Mailboxes) | **Recipe A:** Skip custom domains; test only to your own second address with 1 spare Gmail App Password or Mailpit<br>**Production:** **OutEngine M365** (`100 inboxes` CSV bulk import) or 1–2 `.com` domains + **Zoho Mail Lite India** | → Step 3 |
 | **Step 3.3** (`.env.prod` LLM & Keys) | Use **Groq**, **Google AI Studio Gemini**, **OpenRouter `:free`**, or **Ollama** (`EMBEDDING_MODEL=` blank unless using OpenAI/Ollama) + free Hunter/Apollo/Prospeo tiers | → Step 4 |
 | **Steps 4 → 7** (Deploy, Smoke, Warmup, Launch) | Follow Steps 4–7 exactly as written; when upgrading DuckDNS → custom ops domain, follow **Step 7.5** (zero data loss) | Live Campaigns |
 
@@ -258,8 +267,8 @@ nc -zv -w 4 gmail-smtp-in.l.google.com 25
 Target **15–30 cold sends/day per mailbox** after warmup. Pick one provider tier:
 - **Google Workspace:** Enable 2FA + IMAP → generate an App Password per inbox (`smtp.gmail.com:587` TLS, `imap.gmail.com:993` TLS) — or set up OAuth2 (`https://api.<yourdomain>/api/v1/oauth/google/callback`).
 - **Microsoft 365:** Enable `SMTP AUTH` per user in M365 Admin Center (`smtp.office365.com:587` TLS, `outlook.office365.com:993` TLS) — or OAuth2 (`https://api.<yourdomain>/api/v1/oauth/microsoft/callback`).
-- **Purelymail (Lowest-cost multi-domain, ~$10/yr):** Complete DNS setup in Cloudflare → generate per-inbox App Passwords (`smtp.purelymail.com:587` TLS, `imap.purelymail.com:993` TLS).
-- **Zoho Mail Lite India (~₹60–₹80/inbox/mo):** Verify domain + enable IMAP + generate App Passwords (`smtp.zoho.in:587` TLS, `imap.zoho.in:993` TLS; use `.com` for US DC).
+- **OutEngine M365 (Recommended Finalized Stack, `~₹2,500–₹2,600/mo` / `~$29–$30/mo`):** Export your 100 warmed M365 inboxes CSV from OutEngine → import via `/mailboxes` → **Bulk Import (CSV / OutEngine)** using the `outengine_m365` preset (`2/day` ramping to `3–5/day`, `OLK-WARMUP` OFF, `TERRL 250/day`).
+- **Zoho Mail Lite India (~₹59+GST/inbox/mo):** Verify domain + enable IMAP + generate App Passwords (`smtppro.zoho.in:587` TLS, `imap.zoho.in:993` TLS; use `.com` for US DC).
 - **Mailcow (Self-Hosted):** Set `MAILCOW_BASE_URL` and `MAILCOW_API_KEY` for automated domain + DKIM onboarding.
 
 *(In Recipe A testing, skip paid domains/mailboxes and use Mailpit or 1 spare Gmail App Password sending only to your own second inbox.)*
@@ -348,7 +357,7 @@ LIVE_CLOUDFLARE_ZONE="getacme.com" CLOUDFLARE_API_TOKEN="..." \
   /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
 
 # 3. Live SMTP STARTTLS + AUTH handshake
-LIVE_SMTP_HOST="smtp.purelymail.com" LIVE_SMTP_PORT=587 LIVE_SMTP_USE_TLS=true \
+LIVE_SMTP_HOST="smtp.office365.com" LIVE_SMTP_PORT=587 LIVE_SMTP_USE_TLS=true \
   LIVE_SMTP_USER="alex@getacme.com" LIVE_SMTP_PASS="..." \
   /tmp/olk-smoke-venv/bin/pytest -v tests/smoke
 
@@ -448,7 +457,7 @@ Restore anytime with `./deploy/prod/scripts/restore-postgres.sh backups/postgres
 
 ### Upgrade Trigger to Recipe B (Once Replies & Initial Sales Confirm Demand)
 1. Back up PostgreSQL from InstaBox (`./deploy/prod/scripts/backup-postgres.sh`) and restore onto a **24/7 host** (Oracle Cloud Always Free or `$4–$6/mo` VPS) with `./deploy/prod/scripts/restore-postgres.sh <archive.sql.gz>`.
-2. Buy **1–2 secondary `.com` domains** (`~$11.17/yr` each on Cloudflare/Porkbun) and add **3–6 mailboxes** (Zoho Mail Lite India `₹59+GST/mo`, Microsoft 365 Basic `₹170+GST/mo`, Google Workspace Starter `₹270+GST/mo`, or Purelymail `~$10/yr`).
+2. Provision **OutEngine M365** (`~₹2,500–₹2,600/mo` / `~$29–$30/mo` for 100 warmed inboxes, imported via `/mailboxes` → **Bulk Import** `outengine_m365` preset) **or** buy **1–2 secondary `.com` domains** (`~$11.17/yr` each on Cloudflare/Porkbun) with **3–6 mailboxes** (Zoho Mail Lite India `₹59+GST/mo`, Microsoft 365 Basic `₹170+GST/mo`, or Google Workspace Starter `₹270+GST/mo`).
 3. Verify green SPF/DKIM/DMARC/MX in `/domains`, warm up **14–21 days**, and transition outbound volume off aged Gmail accounts onto your owned domains.
 
 ---

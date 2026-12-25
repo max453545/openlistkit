@@ -376,6 +376,7 @@ async def tick_campaign(
 
     mailbox_cache: dict[uuid.UUID, Mailbox | None] = {}
     mb_dispatched_in_tick: dict[uuid.UUID, int] = {}
+    tenant_dispatched_in_tick: dict[str, int] = {}
     settings = get_settings()
 
     dispatched = 0
@@ -484,6 +485,30 @@ async def tick_campaign(
             skipped_ratelimit += 1
             continue
 
+        if mailbox.tenant_key and mailbox.tenant_daily_limit and mailbox.tenant_daily_limit > 0:
+            tenant_rl_key = f"ratelimit:tenant:{campaign.workspace_id}:{mailbox.tenant_key}:{today_str}"
+            tenant_rl = int((await redis.get(tenant_rl_key)) or 0) + tenant_dispatched_in_tick.get(
+                mailbox.tenant_key, 0
+            )
+            if tenant_rl >= mailbox.tenant_daily_limit:
+                db.add(
+                    SendJob(
+                        workspace_id=campaign.workspace_id,
+                        campaign_id=campaign.id,
+                        enrollment_id=enr.id,
+                        mailbox_id=mailbox.id,
+                        contact_id=contact.id,
+                        to_email=to_email,
+                        subject=step.subject_template,
+                        body_text="",
+                        rfc_message_id=f"<{uuid.uuid4()}@ratelimit.openlistkit.local>",
+                        status="skipped_ratelimit",
+                        error_message=f"Tenant daily limit reached ({tenant_rl}/{mailbox.tenant_daily_limit})",
+                    )
+                )
+                skipped_ratelimit += 1
+                continue
+
         company: Company | None = None
         if contact.company_id is not None:
             company = (
@@ -529,6 +554,8 @@ async def tick_campaign(
 
         pending_stream_pushes.append((send_job, unsub_url))
         mb_dispatched_in_tick[mailbox.id] = mb_dispatched_in_tick.get(mailbox.id, 0) + 1
+        if mailbox.tenant_key:
+            tenant_dispatched_in_tick[mailbox.tenant_key] = tenant_dispatched_in_tick.get(mailbox.tenant_key, 0) + 1
         dispatched += 1
 
         enr.last_message_id = rfc_message_id

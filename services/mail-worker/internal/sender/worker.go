@@ -28,6 +28,8 @@ type Store interface {
 	GetWarmupConfig(ctx context.Context, workspaceID, mailboxID string) (*store.WarmupConfig, error)
 	GetMailboxDailySent(ctx context.Context, mailboxID string, now time.Time) (int64, error)
 	IncrMailboxDailySent(ctx context.Context, mailboxID string, now time.Time) (int64, error)
+	GetTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error)
+	IncrTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error)
 	MarkSendJobStatus(ctx context.Context, workspaceID, sendJobID, status, errMsg string, incAttempt bool) error
 	RecordSendSuccess(ctx context.Context, p store.SendSuccessParams) error
 	MarkWarmupLogFailed(ctx context.Context, workspaceID, rfcMessageID, reason string) error
@@ -55,6 +57,12 @@ func (c *combinedStore) GetMailboxDailySent(ctx context.Context, mailboxID strin
 }
 func (c *combinedStore) IncrMailboxDailySent(ctx context.Context, mailboxID string, now time.Time) (int64, error) {
 	return c.rdb.IncrMailboxDailySent(ctx, mailboxID, now)
+}
+func (c *combinedStore) GetTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	return c.rdb.GetTenantDailySent(ctx, workspaceID, tenantKey, now)
+}
+func (c *combinedStore) IncrTenantDailySent(ctx context.Context, workspaceID, tenantKey string, now time.Time) (int64, error) {
+	return c.rdb.IncrTenantDailySent(ctx, workspaceID, tenantKey, now)
 }
 func (c *combinedStore) MarkSendJobStatus(ctx context.Context, workspaceID, sendJobID, status, errMsg string, incAttempt bool) error {
 	return c.pg.MarkSendJobStatus(ctx, workspaceID, sendJobID, status, errMsg, incAttempt)
@@ -264,6 +272,21 @@ func (e *Engine) ProcessSendJob(ctx context.Context, job store.SendJobMessage) (
 		return "skipped_ratelimit", nil
 	}
 
+	// 3b. Per-tenant TERRL daily cap check (e.g. M365 shared tenant ceiling across 100 inboxes).
+	if mailbox.TenantKey != "" && mailbox.TenantDailyLimit > 0 {
+		tenantSentToday, err := e.Store.GetTenantDailySent(ctx, job.WorkspaceID, mailbox.TenantKey, now)
+		if err != nil {
+			return "", fmt.Errorf("get tenant daily sent: %w", err)
+		}
+		if int(tenantSentToday) >= mailbox.TenantDailyLimit {
+			_ = e.Store.MarkSendJobStatus(ctx, job.WorkspaceID, job.SendJobID, "skipped_ratelimit", fmt.Sprintf("tenant daily limit reached (%d/%d)", tenantSentToday, mailbox.TenantDailyLimit), false)
+			if e.Metrics != nil {
+				e.Metrics.RecordSend("skipped_ratelimit")
+			}
+			return "skipped_ratelimit", nil
+		}
+	}
+
 	// 4. Decrypt mailbox credentials with workspace_id AAD.
 	var creds crypto.MailboxCredentials
 	if strings.TrimSpace(mailbox.EncryptedCredentials) != "" {
@@ -347,9 +370,14 @@ func (e *Engine) ProcessSendJob(ctx context.Context, job store.SendJobMessage) (
 		return "failed", err
 	}
 
-	// 8. Atomically increment ratelimit:inbox:<mailbox_id>:<YYYY-MM-DD> and persist DB state.
+	// 8. Atomically increment ratelimit:inbox:<mailbox_id>:<YYYY-MM-DD> (and tenant TERRL counter) and persist DB state.
 	if _, err := e.Store.IncrMailboxDailySent(ctx, job.MailboxID, now); err != nil && e.Logger != nil {
 		e.Logger.Warn("failed to increment ratelimit:inbox", "mailbox_id", job.MailboxID, "error", err)
+	}
+	if mailbox.TenantKey != "" {
+		if _, err := e.Store.IncrTenantDailySent(ctx, job.WorkspaceID, mailbox.TenantKey, now); err != nil && e.Logger != nil {
+			e.Logger.Warn("failed to increment ratelimit:tenant", "tenant_key", mailbox.TenantKey, "error", err)
+		}
 	}
 
 	if err := e.Store.RecordSendSuccess(ctx, store.SendSuccessParams{
